@@ -7,13 +7,23 @@ import { TTL_MS, duration } from '../shared/cache.js';
 import { shortModel } from '../shared/model.js';
 
 export type ConversationItem =
-  | { kind: 'user'; id: string; ts: string; text: string; images: number }
+  | {
+      kind: 'user';
+      id: string;
+      ts: string;
+      text: string;
+      images: number;
+      /** In an agent's transcript: written by the conversation that started it, not typed by a person. */
+      from?: 'main';
+    }
   | { kind: 'assistant'; id: string; ts: string; text: string; model: string | null }
   | { kind: 'thinking'; id: string; ts: string; text: string }
   | {
       kind: 'tool';
       id: string;
       ts: string;
+      /** The call's own id, which an agent's metadata names as the call that started it. */
+      toolUseId: string;
       name: string;
       input: Record<string, unknown>;
       /** Filled in when the tool_result arrives; until then the call is pending. */
@@ -113,6 +123,9 @@ const TOOL_CHANGES = new Set(['deferred_tools_delta', 'mcp_instructions_delta', 
 /** User-role text injected by the harness rather than typed by the person. */
 const HARNESS_PREFIXES = ['<command-', '<local-command', '<system-reminder>', '<bash-', '<task-notification>', 'Caveat:'];
 
+/** What Claude Code wraps around a message you typed while Claude was working. */
+const MID_TURN = /^The user sent a new message while you were working:\n([\s\S]*?)\n\nThis is how Claude Code surfaces messages the user sends mid-turn\b/;
+
 export class ConversationParser {
   private items: ConversationItem[] = [];
   private byToolUseId = new Map<string, Extract<ConversationItem, { kind: 'tool' }>>();
@@ -122,6 +135,17 @@ export class ConversationParser {
   facts: SessionFacts = { model: null, permissionMode: null, contextTokens: null, costUsd: null, title: null, todos: null, newChatTool: null, cache: null, compactions: { count: 0, lastAt: null, droppedTotal: 0 } };
   /** Compaction notices by their boundary record's uuid, so the summary that follows can join them. */
   private compactionsById = new Map<string, Extract<ConversationItem, { kind: 'notice' }>>();
+
+  /** Background commands and agents this conversation started that haven't reported back yet. */
+  readonly openBackground = new Set<string>();
+  /** When the first and the latest record were written. */
+  firstTs: string | null = null;
+  lastTs: string | null = null;
+  /** A fork's transcript opens with a copy of the call that started it. */
+  private forkLaunch: 'call' | 'result' | null = null;
+
+  /** `agent`: this is a subagent's own transcript. */
+  constructor(private opts: { agent?: boolean } = {}) {}
 
   /** Feeds raw JSONL lines; returns the items that were added or changed. */
   push(lines: string[]): ConversationItem[] {
@@ -133,7 +157,11 @@ export class ConversationParser {
       } catch {
         continue;
       }
-      if (!rec || typeof rec !== 'object' || rec.isSidechain) continue;
+      if (!rec || typeof rec !== 'object' || (rec.isSidechain && !this.opts.agent)) continue;
+      if (typeof rec.timestamp === 'string') {
+        this.firstTs ??= rec.timestamp;
+        this.lastTs = rec.timestamp;
+      }
       for (const item of this.record(rec)) changed.set(item.id, item);
     }
     return [...changed.values()];
@@ -163,7 +191,9 @@ export class ConversationParser {
       case 'system':
         return this.system(rec, ts);
       case 'attachment':
-        this.attachment(rec.attachment);
+        return this.attachment(rec, ts);
+      case 'fork-context-ref':
+        if (this.opts.agent) this.forkLaunch = 'call';
         return [];
       case 'user':
         return this.user(rec, ts);
@@ -175,12 +205,26 @@ export class ConversationParser {
   }
 
   /** Claude Code lists the (deferred) tools a session has; that tells us whether the new-chat tool is there. */
-  private attachment(a: Record<string, any> | undefined): void {
+  private attachment(rec: Record<string, any>, ts: string): ConversationItem[] {
+    const a: Record<string, any> | undefined = rec.attachment;
+    if (a?.type === 'queued_command' && typeof a.prompt === 'string') {
+      if (a.origin?.kind === 'human') return this.userText({ ...rec, isMeta: false, origin: a.origin }, ts, a.prompt, 0);
+      this.backgroundDone(a.prompt);
+      return [];
+    }
     if (TOOL_CHANGES.has(a?.type)) this.since.add('tools');
-    if (a?.type !== 'deferred_tools_delta') return;
+    if (a?.type !== 'deferred_tools_delta') return [];
     if ((a.addedNames ?? []).includes(NEW_CHAT_TOOL)) this.facts.newChatTool = true;
     else if ((a.removedNames ?? []).includes(NEW_CHAT_TOOL)) this.facts.newChatTool = false;
     else if (this.facts.newChatTool === null && (a.addedNames ?? []).length) this.facts.newChatTool = false;
+    return [];
+  }
+
+  /** A task notification says one of the conversation's background commands or agents is over. */
+  private backgroundDone(text: string): void {
+    if (!text.trim().startsWith('<task-notification>')) return;
+    const id = text.match(/<task-id>([^<]+)<\/task-id>/)?.[1];
+    if (id && text.match(/<status>([^<]+)<\/status>/)?.[1] !== 'running') this.openBackground.delete(id);
   }
 
   private system(rec: Record<string, any>, ts: string): ConversationItem[] {
@@ -210,6 +254,14 @@ export class ConversationParser {
     if (typeof content === 'string') return this.userText(rec, ts, content, 0);
     if (!Array.isArray(content)) return [];
 
+    if (this.forkLaunch === 'result') {
+      this.forkLaunch = null;
+      return [];
+    }
+    const started = rec.toolUseResult;
+    if (typeof started?.backgroundTaskId === 'string') this.openBackground.add(started.backgroundTaskId);
+    if (started?.isAsync && typeof started.agentId === 'string') this.openBackground.add(started.agentId);
+
     const out: ConversationItem[] = [];
     for (const block of content) {
       if (block?.type !== 'tool_result') continue;
@@ -230,15 +282,18 @@ export class ConversationParser {
   }
 
   private userText(rec: Record<string, any>, ts: string, raw: string, images: number): ConversationItem[] {
-    const text = raw.trim();
+    const human = rec.origin?.kind === 'human';
+    const midTurn = human ? raw.trim().match(MID_TURN)?.[1] : undefined;
+    const text = (midTurn ?? raw).trim();
+    this.backgroundDone(text);
     if (text.startsWith('[Request interrupted'))
-      return [this.add({ kind: 'notice', id: rec.uuid, ts, tone: 'warn', text: 'You interrupted Claude.' })];
-    if (rec.isMeta || HARNESS_PREFIXES.some((p) => text.startsWith(p))) {
+      return [this.add({ kind: 'notice', id: rec.uuid, ts, tone: 'warn', text: this.opts.agent ? 'You stopped this agent.' : 'You interrupted Claude.' })];
+    if ((rec.isMeta && midTurn === undefined) || HARNESS_PREFIXES.some((p) => text.startsWith(p))) {
       const command = text.match(/<command-name>([^<]+)<\/command-name>/)?.[1];
       return command ? [this.add({ kind: 'notice', id: rec.uuid, ts, tone: 'info', text: `Ran ${command}` })] : [];
     }
     if (!text && !images) return [];
-    return [this.add({ kind: 'user', id: rec.uuid, ts, text, images })];
+    return [this.add({ kind: 'user', id: rec.uuid, ts, text, images, ...(this.opts.agent && !human ? { from: 'main' as const } : {}) })];
   }
 
   private assistant(rec: Record<string, any>, ts: string): ConversationItem[] {
@@ -268,6 +323,13 @@ export class ConversationParser {
     }
     if (!Array.isArray(msg.content)) return out;
 
+    if (this.forkLaunch === 'call') {
+      this.forkLaunch = 'result';
+      const prompt = msg.content.find((b: any) => b?.type === 'tool_use')?.input?.prompt;
+      if (typeof prompt === 'string') out.push(this.add({ kind: 'user', id: rec.uuid, ts, text: prompt.trim(), images: 0, from: 'main' }));
+      return out;
+    }
+
     msg.content.forEach((block: any, i: number) => {
       // One record per content block today, but older versions put several blocks in one record.
       const id = msg.content.length > 1 ? `${rec.uuid}:${i}` : rec.uuid;
@@ -281,6 +343,7 @@ export class ConversationParser {
           kind: 'tool',
           id,
           ts,
+          toolUseId: String(block.id ?? ''),
           name: String(block.name ?? 'tool'),
           input: block.input && typeof block.input === 'object' ? block.input : {},
           result: null,

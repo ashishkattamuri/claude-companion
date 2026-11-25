@@ -85,6 +85,102 @@ describe('ConversationParser', () => {
   });
 });
 
+const wrap = (t: string) =>
+  `The user sent a new message while you were working:\n${t}\n\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn.`;
+/** A message typed while Claude was working, in the two forms Claude Code records it, and a notification that isn't one. */
+const typedMidTurn = (extra: Record<string, unknown>) => [
+  line({ type: 'attachment', uuid: 'q1', timestamp: 't', attachment: { type: 'queued_command', prompt: 'PELICAN', origin: { kind: 'human' }, isMeta: true }, ...extra }),
+  user('u2', wrap('line 1\nline 2'), { isMeta: true, origin: { kind: 'human' }, ...extra }),
+  line({ type: 'attachment', uuid: 'q3', attachment: { type: 'queued_command', prompt: '<task-notification>x</task-notification>', origin: { kind: 'task-notification' } }, ...extra }),
+];
+const typed = (p: ConversationParser) => p.all().map((i) => i.kind === 'user' && [i.text, i.from]);
+
+describe('ConversationParser: agents', () => {
+  const notification = (id: string, status = 'completed') => `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n</task-notification>`;
+
+  it('keeps agent records only for an agent transcript', () => {
+    const rec = user('u1', 'Do it', { isSidechain: true });
+    const main = new ConversationParser();
+    main.push([rec]);
+    const agent = new ConversationParser({ agent: true });
+    agent.push([rec]);
+    expect(main.all()).toEqual([]);
+    expect(agent.all()).toMatchObject([{ kind: 'user', text: 'Do it', from: 'main' }]);
+  });
+
+  it('shows messages typed to an agent mid-turn, in both recorded forms', () => {
+    const p = new ConversationParser({ agent: true });
+    p.push(typedMidTurn({ isSidechain: true }));
+    expect(typed(p)).toEqual([
+      ['PELICAN', undefined],
+      ['line 1\nline 2', undefined],
+    ]);
+  });
+
+  it('shows messages typed to the main chat mid-turn, in both recorded forms', () => {
+    const p = new ConversationParser();
+    p.push(typedMidTurn({}));
+    expect(typed(p)).toEqual([
+      ['PELICAN', undefined],
+      ['line 1\nline 2', undefined],
+    ]);
+  });
+
+  it('shows a message whole when only part of it looks like the mid-turn wrapper', () => {
+    const p = new ConversationParser();
+    p.push([user('u', 'The user sent a new message while you were working:\nhello', { origin: { kind: 'human' } })]);
+    expect(typed(p)).toEqual([['The user sent a new message while you were working:\nhello', undefined]]);
+  });
+
+  it('tracks a background command until its notification', () => {
+    const p = new ConversationParser({ agent: true });
+    p.push([
+      assistant('a', { type: 'tool_use', id: 'tu', name: 'Bash', input: {} }),
+      user('r', [{ type: 'tool_result', tool_use_id: 'tu', content: '' }], { toolUseResult: { backgroundTaskId: 'b1' } }),
+    ]);
+    expect([...p.openBackground]).toEqual(['b1']);
+    p.push([user('n', notification('b1'), { origin: { kind: 'task-notification' } })]);
+    expect(p.openBackground.size).toBe(0);
+  });
+
+  it('tracks a background agent until a queued notification says it is over', () => {
+    const p = new ConversationParser();
+    p.push([
+      assistant('a', { type: 'tool_use', id: 'tu', name: 'Agent', input: {} }),
+      user('r', [{ type: 'tool_result', tool_use_id: 'tu', content: 'Async agent launched' }], { toolUseResult: { isAsync: true, agentId: 'ag1' } }),
+      line({ type: 'attachment', attachment: { type: 'queued_command', prompt: notification('ag1', 'running'), origin: { kind: 'task-notification' } } }),
+    ]);
+    expect([...p.openBackground]).toEqual(['ag1']);
+    p.push([line({ type: 'attachment', attachment: { type: 'queued_command', prompt: notification('ag1'), origin: { kind: 'task-notification' } } })]);
+    expect(p.openBackground.size).toBe(0);
+  });
+
+  it("shows a fork's task, not the copied launch call", () => {
+    const p = new ConversationParser({ agent: true });
+    p.push([
+      line({ type: 'fork-context-ref', agentId: 'x' }),
+      assistant('a', { type: 'tool_use', id: 'tu', name: 'Agent', input: { prompt: 'Own reel 3' } }),
+      user('r', [
+        { type: 'tool_result', tool_use_id: 'tu', content: 'Fork started' },
+        { type: 'text', text: '<fork-boilerplate>' },
+      ]),
+      assistant('b', { type: 'text', text: 'On it.' }),
+    ]);
+    expect(p.all()).toMatchObject([{ kind: 'user', text: 'Own reel 3', from: 'main' }, { kind: 'assistant', text: 'On it.' }]);
+  });
+
+  it('says who was stopped, keeps the launch id of each call, and knows when the transcript began and ended', () => {
+    const p = new ConversationParser({ agent: true });
+    p.push([
+      user('u', 'Do it', { timestamp: '2026-10-02T09:00:00Z' }),
+      assistant('a', { type: 'tool_use', id: 'tu9', name: 'Bash', input: {} }),
+      user('x', [{ type: 'text', text: '[Request interrupted by user for tool use]' }], { timestamp: '2026-10-02T11:00:00Z' }),
+    ]);
+    expect(p.all()).toMatchObject([{ kind: 'user' }, { kind: 'tool', toolUseId: 'tu9' }, { kind: 'notice', text: 'You stopped this agent.' }]);
+    expect([p.firstTs, p.lastTs]).toEqual(['2026-10-02T09:00:00Z', '2026-10-02T11:00:00Z']);
+  });
+});
+
 // Screens captured from Claude Code 2.1.286/287 running in a pseudo-terminal.
 const PERMISSION_SCREEN = `
 ❯ Use the Bash tool to run exactly: mkdir -p /tmp/companion-probe-dir
