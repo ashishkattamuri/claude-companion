@@ -1,0 +1,27 @@
+▝▜██████▀  Haiku 5.5
+ ▝▝   ▝▝   /work/demo-app
+❯ Start two general-purpose background agents (run_in_background true) described "Alpha" and "Beta". Alpha must run the 
+  bash command touch alpha.txt. Beta must run the bash command sleep 60 && touch beta.txt. Then reply LAUNCHED.         
+⏺ 2 background agents launched (↓ to manage)
+   ├ Alpha background task
+   └ Beta background task
+  ⎿  2 skills available
+⏺ LAUNCHED
+✻ Waiting for 2 background agents to finish
+⏺ Agent "Alpha background task" finished · 11s
+⏺
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command · from the general-purpose agent                                                                   2 of 2
+ Tip: auto mode handles these prompts for you — choose "switch to auto mode" below
+ Sleep 60 seconds then touch beta.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ sleep 60 && touch beta.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /work/demo-app from this
+      project
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+ Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents
+──────────────────────────────────────────────────────────────────────────────────────── background-agents-touch-sleep ─

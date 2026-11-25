@@ -1,0 +1,22 @@
+ ▐▛███▛█   Claude Code v2.1.331
+▝▜██████▀  Haiku 5.5
+ ▝▝   ▝▝   /work/demo-app
+❯ Start exactly two general-purpose agents in parallel in the background (run_in_background true), descriptions "Alpha  
+  count" and "Beta count". Each agent must: run the bash command sleep 12 && echo tick six separate times in the        
+  foreground, one call after another, then report "done" plus anything the user told it. After launching, reply only    
+  LAUNCHED.                                                                                                             
+⏺ 2 background agents launched (↓ to manage)
+   ├ Alpha count
+   └ Beta count
+  ⎿  2 skills available
+⏺ LAUNCHED
+✻ Waiting for 2 background agents to finish
+                                                                                                    ◐ medium · /effort
+─────────────────────────────────────────────────────────────────────────────────────────── parallel-sleep-tick-agents ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  demo-app
+  ⏵⏵ accept edits on (shift+tab to cycle) · ← 2 agents · ↓ to manage
+  ⏺ main
+  ◯ general-purpose  Alpha count                                                                   5s · ↓ 34.2k tokens
+  ◯ general-purpose  Beta count                                                                    4s · ↓ 34.3k tokens

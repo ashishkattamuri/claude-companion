@@ -1,0 +1,24 @@
+⏺ 2 background agents launched (↓ to manage)
+   ├ Same name
+   └ Same name 
+  ⎿  2 skills available
+⏺ LAUNCHED
+  Both background agents are running, each with the description "Same name". Each will run sleep 45 and report "done".
+  I'll let you know when they complete.
+✻ Waiting for 2 background agents to finish
+⏺ Agent "Same name" is waiting on its own background work · 5s
+⏺ One of the two "Same name" agents has not finished yet. It reports that its 45-second sleep is still running and that
+  it will reply when the sleep completes. The other agent has not reported, so I'm still waiting on both.
+✻ Waiting for 1 background agent to finish
+⏺ Agent "Same name" is waiting on its own background work · 5s
+⏺ Both "Same name" agents have now reported that their sleep 45 is still running in the background. Neither has sent its
+  final "done" yet, so both are still in progress. I'll report back when their completion notifications arrive.
+✻ Baked for 11s · done 6:49 PM · 1 shell still running
+────────────────────────────────────────────────────────────────────────────────────────── same-name-background-agents ─
+❯ draft text here
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  demo-app
+  enter to view · x to clear
+  ⏺ main
+❯ ◯ general-purpose  Same name                                                           stopped · 9s · ↓ 46.2k tokens
+  ◯ general-purpose  waiting on 1 shell · Same name · since 6:49 PM

@@ -1,0 +1,26 @@
+   ├ Job 6
+   ├ Job 7
+   ├ Job 8
+   └ Job 9
+  ⎿  2 skills available
+⏺ LAUNCHED
+✻ Waiting for 9 background agents to finish
+⏺ Agent "Job 1" is waiting on its own background work · 5s
+⏺ Agent "Job 2" is waiting on its own background work · 5s
+⏺ Agent "Job 4" is waiting on its own background work · 4s
+⏺ Three of the nine jobs have checked in so far, and none have reported "done" yet. Jobs 1, 2, and 4 each started their
+  sleep 40 in the background and are waiting for it to finish. I'll pass along each "done" as it arrives. Jobs 3, 5, 6,
+  7, 8, and 9 haven't reported yet.
+✢ Moseying… (2s · ↓ 256 tokens · thought for 1s)
+────────────────────────────────────────────────────────────────────────────────────────── background-agent-sleep-test ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  demo-app
+  enter to view · x to stop · ctrl+x ctrl+k to stop all agents
+  ⏺ main                                                                                                      ↑ 2 more
+  ◯ general-purpose  waiting on 1 shell · Job 3 · since 6:51 PM
+  ◯ general-purpose  waiting on 1 shell · Job 4 · since 6:51 PM
+  ◯ general-purpose  waiting on 1 shell · Job 5 · since 6:51 PM
+  ◯ general-purpose  waiting on 1 shell · Job 6 · since 6:51 PM
+❯ ◯ general-purpose  waiting on 1 shell · Job 8 · since 6:51 PM
+  ↓ 1 more

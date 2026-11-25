@@ -1,0 +1,15 @@
+ ▐▛███▛█   Claude Code v2.1.332
+▝▜██████▀  Haiku 5.5
+ ▝▝   ▝▝   /work/demo-app
+› From main 
+❯ Run the bash command sleep 8 and then report done. Do nothing else.                                                   
+  Ran 1 shell command 
+⏺ Done. The sleep 8 command ran and completed with no output.
+❯ Say ZEBRA and nothing else.                                                                                           
+⏺ ZEBRA
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Background
+    Completed
+  ❯ ✔ Quick   done · Haiku 5.5
+      Earlier in this session (0)
+  ↑/↓ to navigate · Enter to view · Esc to close

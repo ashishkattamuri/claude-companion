@@ -1,0 +1,29 @@
+ ▝▝   ▝▝   /work/demo-app
+❯ Start exactly 9 general-purpose background agents (run_in_background true) in one message, described "Job 1" ... "Job 
+  9". Each must run bash sleep 40 then report done. Reply LAUNCHED.                                                     
+⏺ 9 background agents launched (↓ to manage)
+   ├ Job 1
+   ├ Job 2
+   ├ Job 3
+   ├ Job 4
+   ├ Job 5
+   ├ Job 6
+   ├ Job 7
+   ├ Job 8
+   └ Job 9
+  ⎿  2 skills available
+⏺ LAUNCHED
+· Gallivanting… (7s · ↓ 1.6k tokens)
+                                                                                                    ◐ medium · /effort
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  demo-app
+  ⏵⏵ accept edits on · ← 2 agents · 15 background tasks · esc to interrupt · ↓ to manage
+  ⏺ main
+  ◯ general-purpose  Job 1                                                                         5s · ↓ 46.7k tokens
+  ◯ general-purpose  Job 2                                                                         4s · ↓ 46.6k tokens
+  ◯ general-purpose  Job 3                                                                         4s · ↓ 37.8k tokens
+  ◯ general-purpose  Job 4                                                                         3s · ↓ 46.2k tokens
+  ◯ general-purpose  Job 5                                                                         3s · ↓ 45.9k tokens
+  ↓ 4 more

@@ -1,0 +1,22 @@
+ ▐▛███▛█   Claude Code v2.1.332
+▝▜██████▀  Haiku 5.5
+ ▝▝   ▝▝   /work/demo-app
+❯ Start two general-purpose background agents (run_in_background true), BOTH with the exact description "Same name".    
+  Each must run bash sleep 45 then report done. Reply LAUNCHED.                                                         
+⏺ 2 background agents launched (↓ to manage)
+   ├ Same name
+   └ Same name
+  ⎿  2 skills available
+⏺ LAUNCHED
+  Both background agents are running, each with the description "Same name". Each will run sleep 45 and report "done".
+  I'll let you know when they complete.
+✻ Waiting for 2 background agents to finish
+                                                                                                    ◐ medium · /effort
+────────────────────────────────────────────────────────────────────────────────────────── same-name-background-agents ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  demo-app
+  ⏵⏵ accept edits on · ← 2 agents · 3 background tasks · ↓ to manage
+  ⏺ main
+  ◯ general-purpose  Same name                                                                     4s · ↓ 46.0k tokens
+  ◯ general-purpose  Same name                                                                     3s · ↓ 45.9k tokens

@@ -29,6 +29,19 @@ export class Screen {
     return out;
   }
 
+  /** The lines, and whether what follows the first two columns (the input's "❯ ") is drawn dim, as hints are. */
+  rows(): { text: string; dim: boolean }[] {
+    const buf = this.term.buffer.active;
+    const out: { text: string; dim: boolean }[] = [];
+    for (let i = 0; i < this.term.rows; i++) {
+      const line = buf.getLine(buf.viewportY + i);
+      // The block cursor sits on the first character, drawn inverse instead of dim.
+      const at = line?.getCell(2)?.isInverse() ? 3 : 2;
+      out.push({ text: line?.translateToString(true) ?? '', dim: !!line?.getCell(at)?.isDim() });
+    }
+    return out;
+  }
+
   dispose(): void {
     this.term.dispose();
   }
