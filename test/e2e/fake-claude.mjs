@@ -8,6 +8,7 @@
 //                                        a side chat: answers in a fork of a session, never touching it
 //   fake -p /context --resume <id> …     the context breakdown report, shaped like Claude Code's
 // A prompt containing "make-edits" edits and writes files, recorded as Claude Code records them.
+// A prompt containing "fan-out" starts two background agents, recorded as Claude Code records them.
 // The daemon registers in <claude dir>/sessions/<pid>.json (kind "bg"), appends to the transcript,
 // and shows a numbered permission menu for prompts containing "needs-approval".
 import { spawn } from 'node:child_process';
@@ -287,6 +288,7 @@ function runDaemon([sessionId, ...args]) {
       return;
     }
     if (prompt.includes('make-edits')) return makeEdits();
+    if (prompt.includes('fan-out')) return fanOut();
     reply(`echo: ${prompt}`);
   }
   // Edits a file the project already has, writes a new one and edits it again, like Claude Code.
@@ -313,6 +315,37 @@ function runDaemon([sessionId, ...args]) {
     edit(retry, '  return fn();', '  for (let i = 0; i < 3; i++) {\n    try {\n      return await fn();\n    } catch {}\n  }\n  return fn();');
     edit(readme, 'A small demo.', 'A small demo, with retries for flaky calls.');
     reply('Added src/retry.ts and mentioned it in the README.');
+  }
+  // Two agents: one keeps working, the other reports back after a second.
+  const agents = [];
+  function agentRecord(agent, rec) {
+    appendFileSync(join(agentsDir(), `agent-${agent.id}.jsonl`), `${JSON.stringify({ uuid: randomUUID(), sessionId, cwd, isSidechain: true, agentId: agent.id, timestamp: new Date().toISOString(), ...rec })}\n`);
+  }
+  const agentsDir = () => join(projectDir, sessionId, 'subagents');
+  const agentMeta = (agent, extra = {}) =>
+    writeFileSync(join(agentsDir(), `agent-${agent.id}.meta.json`), JSON.stringify({ agentType: 'general-purpose', description: agent.name, toolUseId: agent.toolUseId, spawnDepth: 1, ...extra }));
+  function startAgent(name, prompt, call) {
+    const agent = { id: `a${randomUUID().slice(0, 8)}`, name, toolUseId: `toolu_${randomUUID().slice(0, 8)}` };
+    agents.push(agent);
+    mkdirSync(agentsDir(), { recursive: true });
+    agentRecord(agent, { type: 'user', message: { role: 'user', content: prompt } });
+    agentMeta(agent);
+    agentRecord(agent, { type: 'assistant', message: { role: 'assistant', model: 'claude-fake-1', content: [{ type: 'tool_use', id: `t-${agent.id}`, name: 'Bash', input: { command: call } }], usage: { input_tokens: 34_000, output_tokens: 200 } } });
+    record({ type: 'assistant', message: { role: 'assistant', model: 'claude-fake-1', content: [{ type: 'tool_use', id: agent.toolUseId, name: 'Agent', input: { description: name, prompt, subagent_type: 'general-purpose' } }] } });
+    record({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: agent.toolUseId, content: 'Async agent launched successfully.' }] }, toolUseResult: { isAsync: true, status: 'async_launched', agentId: agent.id } });
+    return agent;
+  }
+  function fanOut() {
+    startAgent('Retry logic', 'Add exponential backoff to the webhook sender.', 'npm test -- retry');
+    const docs = startAgent('Check docs', 'Read the provider docs on retries.', 'cat docs/webhooks.md');
+    setTimeout(() => {
+      agentRecord(docs, { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t-${docs.id}`, content: 'Retry five times.' }] } });
+      agentRecord(docs, { type: 'assistant', message: { role: 'assistant', model: 'claude-fake-1', content: [{ type: 'text', text: 'They recommend five attempts.' }] } });
+      agentMeta(docs, { finished: true });
+      record({ type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: `<task-notification>\n<task-id>${docs.id}</task-id>\n<tool-use-id>${docs.toolUseId}</tool-use-id>\n<status>completed</status>\n</task-notification>` } });
+      reply('Check docs reported back: five attempts.');
+    }, 1000);
+    reply('Started two agents.');
   }
   function tool(name, input, toolUseResult) {
     const id = `toolu_${randomUUID().slice(0, 8)}`;

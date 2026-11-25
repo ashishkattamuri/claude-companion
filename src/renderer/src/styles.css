@@ -255,6 +255,40 @@ button.chip:hover:not(:disabled) { color: var(--ink); }
 .stop { border: 1px solid var(--line); background: var(--surface); border-radius: 9px; padding: 4px 12px; font-size: 13px; }
 .composer .hint { max-width: 780px; margin: 6px auto 0; font-size: 11.5px; color: var(--faint); display: flex; gap: 14px; flex-wrap: wrap; }
 
+/* Agents */
+.agent-strip { display: flex; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--raised); overflow-x: auto; flex-shrink: 0; }
+.agent-tab { border: 1px solid transparent; background: none; border-radius: 9px; padding: 5px 11px; display: grid; grid-template-columns: 10px auto; gap: 0 8px; align-items: center; text-align: left; white-space: nowrap; flex-shrink: 0; }
+.agent-tab:hover { background: var(--sunken); }
+.agent-tab[aria-pressed='true'] { background: var(--surface); border-color: var(--line); box-shadow: 0 1px 2px #0000001f; }
+.agent-tab b { font-size: 13px; font-weight: 500; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.agent-tab small { grid-column: 2; font-size: 11.5px; color: var(--muted); max-width: 240px; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.agent-dot { width: 8px; height: 8px; border-radius: 50%; justify-self: center; border: 1.5px solid var(--faint); }
+.agent-dot.main { background: var(--accent); border: 0; }
+.agent-dot.running { background: var(--green); border: 0; animation: pulse 1.6s ease-in-out infinite; }
+.agent-dot.needs { background: var(--amber); border: 0; box-shadow: 0 0 0 3px var(--amber-soft); }
+.agent-dot.waiting { border-color: var(--green); }
+.agent-dot.stopped { border-color: var(--red); }
+.agent-dot.finished { border: 0; background: var(--faint); }
+@media (prefers-reduced-motion: reduce) { .agent-dot.running { animation: none; } }
+.agent-tab.needs small, .agent-row.needs .now { color: var(--amber); }
+.agent-card { border: 1px solid var(--line); border-radius: 11px; overflow: hidden; flex-shrink: 0; }
+.agent-card.focused { border-color: var(--accent); }
+.agent-card header { padding: 8px 12px; font-size: 13px; background: var(--raised); color: var(--muted); }
+.agent-card header b { color: var(--ink); font-weight: 500; }
+.agent-row { width: 100%; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 12px; align-items: center; }
+.agent-row:hover:not(:disabled) { background: var(--sunken); }
+.agent-row b { font-size: 13.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-row b span { font-weight: 400; font-size: 12px; color: var(--faint); margin-left: 4px; }
+.agent-row em { font-style: normal; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.agent-row .now { grid-column: 2 / 4; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-task { border: 1px solid var(--line); border-radius: 11px; background: var(--raised); padding: 9px 14px; font-size: 13px; color: var(--muted); }
+.agent-task b { color: var(--ink); font-weight: 500; }
+.agent-task .u-text { max-height: 220px; overflow-y: auto; }
+.composer-box.agent:not(.disabled) { border-color: var(--accent); }
+.to-agent { display: flex; gap: 5px; align-items: baseline; padding: 8px 14px 0; font-size: 12px; color: var(--muted); }
+.to-agent b { color: var(--accent); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.to-agent .link { margin-left: auto; white-space: nowrap; }
+
 /* Terminal */
 .term-pane { position: relative; background: var(--term-bg); color: var(--term-ink); display: flex; flex-direction: column; min-height: 0; min-width: 0; border-left: 1px solid var(--term-line); }
 .term-head { display: flex; justify-content: space-between; padding: 7px 14px; border-bottom: 1px solid var(--term-line); font: 11.5px var(--mono); color: var(--term-dim); }

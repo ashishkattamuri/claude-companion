@@ -1,8 +1,9 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type { ConversationItem, ScreenPrompt, SessionState, SideChat } from '../../shared/api';
+import type { AgentInfo, ConversationItem, ScreenPrompt, SessionState, SideChat } from '../../shared/api';
 import type { SideAnchor } from './SidePanel';
+import { AgentCard } from './AgentCard';
 import { CompactionMarker } from './CompactionMarker';
 import { describeTool, summarizeSteps, toTurns, type Turn } from './turns';
 
@@ -22,9 +23,14 @@ interface Props {
   /** Ask a side question about a message. */
   onAskSide?: (anchor: SideAnchor) => void;
   onOpenSide?: (chatId: string) => void;
+  onOpenAgent?: (agentId: string) => void;
+  /** An agent's conversation: who started it. */
+  from?: string;
 }
 
-export function Conversation({ items, state, sentFromApp, onAnswer, onShowTerminal, focus, sideChats, onAskSide, onOpenSide }: Props) {
+const NO_AGENTS: AgentInfo[] = [];
+
+export function Conversation({ items, state, sentFromApp, onAnswer, onShowTerminal, focus, sideChats, onAskSide, onOpenSide, onOpenAgent, from }: Props) {
   const turns = toTurns(items);
   const threads = new Map<string, SideChat[]>();
   for (const c of sideChats ?? []) if (c.anchor.id) threads.set(c.anchor.id, [...(threads.get(c.anchor.id) ?? []), c]);
@@ -68,6 +74,11 @@ export function Conversation({ items, state, sentFromApp, onAnswer, onShowTermin
             threads={threads}
             onAskSide={onAskSide}
             onOpenSide={onOpenSide}
+            agents={t.parts.some((p) => p.kind === 'agents') ? state.agents : NO_AGENTS}
+            running={state.mode !== 'history'}
+            onOpenAgent={onOpenAgent}
+            from={from}
+            task={i === 0}
           />
         ))}
         {state.queued.map((q, i) => (
@@ -86,7 +97,7 @@ export function Conversation({ items, state, sentFromApp, onAnswer, onShowTermin
         )}
         {state.status === 'busy' && (
           <div className="working">
-            <span className="spinner" /> Claude is working…
+            <span className="spinner" /> {from ? 'Working…' : 'Claude is working…'}
           </div>
         )}
         {state.status === 'starting' && (
@@ -110,6 +121,11 @@ const TurnView = memo(function TurnView({
   threads,
   onAskSide,
   onOpenSide,
+  agents,
+  running,
+  onOpenAgent,
+  from,
+  task,
 }: {
   turn: Turn;
   cwd: string | null;
@@ -121,6 +137,12 @@ const TurnView = memo(function TurnView({
   threads: Map<string, SideChat[]>;
   onAskSide?: (anchor: SideAnchor) => void;
   onOpenSide?: (chatId: string) => void;
+  agents: AgentInfo[];
+  running: boolean;
+  onOpenAgent?: (agentId: string) => void;
+  from?: string;
+  /** In an agent's conversation: the message it was started with. */
+  task: boolean;
 }) {
   if (turn.compaction) return <CompactionMarker notice={turn.compaction} />;
   // The answer can be asked about once it's written: its text is what Claude said after its last step.
@@ -129,7 +151,15 @@ const TurnView = memo(function TurnView({
   const answerDone = !(last && live);
   return (
     <>
-      {turn.user && (
+      {turn.user?.from && (
+        <div className="agent-task">
+          <b>
+            {task ? 'Task' : 'Message'} from {from}
+          </b>
+          <div className="u-text">{turn.user.text}</div>
+        </div>
+      )}
+      {turn.user && !turn.user.from && (
         <div className="msg-wrap user">
           <div className="u-msg">
             <div className="u-text">{turn.user.text}</div>
@@ -151,7 +181,11 @@ const TurnView = memo(function TurnView({
           {n.text}
         </div>
       ))}
-      {turn.steps.length > 0 && <Steps steps={turn.steps} cwd={cwd} openByDefault={last && live} waiting={last && waiting} focus={focus} />}
+      {turn.parts.map((p, i) => {
+        const end = i === turn.parts.length - 1;
+        if (p.kind === 'steps') return <Steps key={i} steps={p.items} cwd={cwd} openByDefault={last && live && end} waiting={last && waiting && end} focus={focus && p.items.some((s) => s.id === focus.id) ? focus : null} />;
+        return <AgentCard key={i} tools={p.tools} agents={agents} live={running} focus={focus && p.tools.some((t) => t.id === focus.id) ? focus : null} onOpen={onOpenAgent} />;
+      })}
       {turn.answer.length > 0 && (
         <div className="msg-wrap answer">
           {turn.answer.map((item) => (

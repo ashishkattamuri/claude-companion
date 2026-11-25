@@ -1,6 +1,9 @@
 import { useCallback, useState } from 'react';
 import { api } from './api';
 import { ColdCacheNote } from './CacheStatus';
+import { AgentStrip } from './AgentStrip';
+import { AgentView } from './AgentView';
+import { stripAgents } from './agents';
 import { AuditPanel, useAudit, wasteLabel } from './AuditPanel';
 import { Composer, shortModel } from './Composer';
 import { Conversation } from './Conversation';
@@ -42,6 +45,7 @@ export function SessionWorkspace({
   const review = useReview(sessionId, mode === 'review');
   const [focus, setFocus] = useState<{ id: string; at: number } | null>(null);
   const [rail, setRail] = useState(true);
+  const [viewing, setViewing] = useState<string | null>(null);
   const sideChats = useSideChats(sessionId);
   const [side, setSide] = useState<SideView | null>(null);
   const askSide = useCallback((anchor: SideAnchor) => setSide({ anchor }), []);
@@ -49,6 +53,16 @@ export function SessionWorkspace({
   if (!view) return <div className="loading">Loading session…</div>;
   const { state, items } = view;
   const status = state.mode === 'mirror' ? { label: 'View only · plain terminal', tone: 'muted' } : STATUS[state.status]!;
+  const lastUserTs = items.findLast((i) => i.kind === 'user')?.ts ?? null;
+  const strip = stripAgents(state.agents, lastUserTs, viewing);
+  const agent = state.agents.find((a) => a.id === viewing) ?? null;
+  const jump = (id: string) => {
+    setViewing(null);
+    setMode('conversation');
+    setFocus({ id, at: Date.now() });
+  };
+  const working = state.agents.filter((a) => a.status === 'running').length;
+  const mainNow = state.status === 'waiting' ? 'Needs you' : working && state.status !== 'stopped' ? `Waiting on ${working} agent${working === 1 ? '' : 's'}` : status.label;
   const running = state.mode === 'attached' || state.mode === 'background';
   const runAudit = () =>
     void api.runAudit(sessionId).then((r) => {
@@ -137,10 +151,7 @@ export function SessionWorkspace({
           <AuditPanel
             state={audit.state}
             onRun={runAudit}
-            onJump={(id) => {
-              setMode('conversation');
-              setFocus({ id, at: Date.now() });
-            }}
+            onJump={jump}
           />
         )}
         {mode === 'review' && (
@@ -148,40 +159,45 @@ export function SessionWorkspace({
             sessionId={sessionId}
             view={review.view}
             onRetry={review.retry}
-            onJump={(id) => {
-              setMode('conversation');
-              setFocus({ id, at: Date.now() });
-            }}
+            onJump={jump}
           />
         )}
+        {strip.length > 0 && (mode === 'conversation' || mode === 'split') && <AgentStrip agents={strip} main={mainNow} viewing={agent ? viewing : null} onView={setViewing} />}
         <div className={`panes ${mode}`} hidden={mode === 'audit' || mode === 'review'}>
           {mode !== 'terminal' && mode !== 'audit' && mode !== 'review' && (
             <div className="convo-pane">
-              <Conversation
-                items={items}
-                state={state}
-                sentFromApp={view.sentFromApp}
-                focus={focus}
-                onAnswer={(key) => api.answer(sessionId, key)}
-                onShowTerminal={() => setMode('split')}
-                sideChats={sideChats}
-                onAskSide={askSide}
-                onOpenSide={openSide}
-              />
-              <ColdCacheNote
-                state={state}
-                onHandOff={() => void api.handOff(sessionId).then((r) => !r.ok && onError(r.error))}
-              />
-              <Composer
-                state={state}
-                draft={draft}
-                onSend={async (text) => {
-                  const r = await api.send(sessionId, text);
-                  return r.ok ? null : r.error;
-                }}
-                onInterrupt={() => api.interrupt(sessionId)}
-                onCycleMode={() => api.cyclePermissionMode(sessionId)}
-              />
+              {agent ? (
+                <AgentView state={state} agent={agent} onAgent={setViewing} onAnswer={(key) => api.answer(sessionId, key)} onShowTerminal={() => setMode('split')} />
+              ) : (
+                <>
+                  <Conversation
+                    items={items}
+                    state={state}
+                    sentFromApp={view.sentFromApp}
+                    focus={focus}
+                    onAnswer={(key) => api.answer(sessionId, key)}
+                    onShowTerminal={() => setMode('split')}
+                    sideChats={sideChats}
+                    onAskSide={askSide}
+                    onOpenSide={openSide}
+                    onOpenAgent={setViewing}
+                  />
+                  <ColdCacheNote
+                    state={state}
+                    onHandOff={() => void api.handOff(sessionId).then((r) => !r.ok && onError(r.error))}
+                  />
+                  <Composer
+                    state={state}
+                    draft={draft}
+                    onSend={async (text) => {
+                      const r = await api.send(sessionId, text);
+                      return r.ok ? null : r.error;
+                    }}
+                    onInterrupt={() => api.interrupt(sessionId)}
+                    onCycleMode={() => api.cyclePermissionMode(sessionId)}
+                  />
+                </>
+              )}
             </div>
           )}
           {(mode === 'split' || mode === 'terminal') && (
@@ -192,10 +208,7 @@ export function SessionWorkspace({
       {side && <SidePanel sessionId={sessionId} chats={sideChats} view={side} onView={setSide} onClose={() => setSide(null)} onError={onError} />}
       {rail && !side && (
         <DetailsRail state={state} items={items} extras={extras} onNavigate={onNavigate} onError={onError} onReview={() => setMode('review')}
-          onJump={(id) => {
-            setMode('conversation');
-            setFocus({ id, at: Date.now() });
-          }}
+          onJump={jump}
         />
       )}
     </div>

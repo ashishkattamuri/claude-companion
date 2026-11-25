@@ -2,7 +2,7 @@
 // (fake-claude.mjs) writes transcripts and registry files into an isolated Claude folder.
 // Usage: npm run build && npm run test:e2e   (screenshots land in test/e2e/screenshots/)
 // Packaged app: npm run dist:mac && COMPANION_E2E_APP="release/mac-arm64/Companion for Claude.app" npm run test:e2e
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -193,6 +193,42 @@ try {
   check('labels the first message as sent from Companion', (await thread()).includes('from Companion'));
 
   const composer = page.locator('.composer textarea');
+
+  // Agents: a session that fans out shows each one, live.
+  {
+    await composer.fill('fan-out the webhook work');
+    await composer.press('Enter');
+    const strip = page.locator('.agent-strip');
+    const card = page.locator('.agent-card').last();
+    check('the strip lists main and both agents', await until(async () => (await strip.locator('.agent-tab b').allInnerTexts()).join() === 'Main,Retry logic,Check docs'));
+    check('the card counts them by what they are doing', await until(async () => (await card.locator('header').innerText()) === '2 agents · 1 running · 1 finished'));
+    check('an agent shows what it is doing now', (await strip.innerText()).includes('Running npm test -- retry'));
+    await page.screenshot({ path: join(shots, '9-agents.png') });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.screenshot({ path: join(shots, '9-agents-dark.png') });
+    await page.emulateMedia({ colorScheme: null });
+    await card.locator('.agent-row', { hasText: 'Retry logic' }).click();
+    check("an agent's conversation starts with its task", await until(async () => (await thread()).includes('Task from main') && (await thread()).includes('Add exponential backoff')));
+    check('…and shows its steps, not main’s messages', (await thread()).includes('npm test -- retry') && !(await thread()).includes('fan-out the webhook work'));
+    const agentFile = () => {
+      const projects = join(claudeDir, 'projects');
+      const dir = readdirSync(projects).flatMap((p) => readdirSync(join(projects, p)).map((d) => join(projects, p, d, 'subagents'))).find((d) => existsSync(d));
+      const meta = readdirSync(dir).find((f) => f.endsWith('.meta.json') && readFileSync(join(dir, f), 'utf8').includes('Retry logic'));
+      return join(dir, meta.replace('.meta.json', '.jsonl'));
+    };
+    appendFileSync(agentFile(), `${JSON.stringify({ type: 'assistant', uuid: 'live-1', isSidechain: true, timestamp: new Date().toISOString(), message: { content: [{ type: 'text', text: 'Backoff is in, adding tests.' }] } })}\n`);
+    check('what it does next appears live', await until(async () => (await thread()).includes('Backoff is in, adding tests.'), 3000));
+    await page.screenshot({ path: join(shots, '9a-agent.png') });
+    await page.getByRole('button', { name: 'Back to main' }).click();
+    check('back to main returns to the chat', await until(async () => (await thread()).includes('fan-out the webhook work')));
+    await strip.locator('.agent-tab', { hasText: 'Check docs' }).click();
+    check('a finished agent shows its report', await until(async () => (await thread()).includes('They recommend five attempts.')));
+    await strip.locator('.agent-tab', { hasText: 'Main' }).click();
+    await page.locator('.seg button', { hasText: 'Terminal' }).click();
+    check('the strip is hidden in the terminal view', (await strip.count()) === 0);
+    await page.locator('.seg button', { hasText: 'Conversation' }).click();
+  }
+
   await composer.fill('please needs-approval');
   await composer.press('Enter');
   check('shows an approval card with the command', await until(async () => (await page.locator('.approval .cmd').innerText()).includes('touch approved.txt')));
