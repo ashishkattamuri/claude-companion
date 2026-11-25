@@ -15,6 +15,8 @@ export interface BackgroundEntry {
   jobId: string;
   status: string | null;
   waitingFor: string | null;
+  /** When the session's process started. */
+  startedAt: number | null;
 }
 
 interface Deps {
@@ -35,7 +37,7 @@ export function findBackground(claudeDir: string, id: string, ignorePid?: number
     try {
       const r = JSON.parse(readFileSync(join(claudeDir, 'sessions', f), 'utf8'));
       if (r.kind !== 'bg' || (r.jobId !== id && r.sessionId !== id) || r.pid === ignorePid || !isAlive(r.pid)) continue;
-      return { pid: r.pid, sessionId: r.sessionId, jobId: r.jobId, status: r.status ?? null, waitingFor: r.waitingFor ?? null };
+      return { pid: r.pid, sessionId: r.sessionId, jobId: r.jobId, status: r.status ?? null, waitingFor: r.waitingFor ?? null, startedAt: typeof r.startedAt === 'number' ? r.startedAt : null };
     } catch {
       // A registry file being rewritten; the next poll reads it.
     }
@@ -48,7 +50,7 @@ export function readBackground(claudeDir: string, pid: number): BackgroundEntry 
   try {
     const r = JSON.parse(readFileSync(join(claudeDir, 'sessions', `${pid}.json`), 'utf8'));
     if (!isAlive(pid)) return null;
-    return { pid, sessionId: r.sessionId, jobId: r.jobId, status: r.status ?? null, waitingFor: r.waitingFor ?? null };
+    return { pid, sessionId: r.sessionId, jobId: r.jobId, status: r.status ?? null, waitingFor: r.waitingFor ?? null, startedAt: typeof r.startedAt === 'number' ? r.startedAt : null };
   } catch {
     return null;
   }

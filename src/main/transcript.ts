@@ -12,6 +12,26 @@ export function findTranscript(projectsDir: string, sessionId: string): string |
   return null;
 }
 
+/** Reads what was appended to a file since the last read. The offset survives the file moving. */
+export class FileTail {
+  private offset = 0;
+
+  /** New complete lines, or null when there is no such file. */
+  poll(path: string): string[] | null {
+    let size: number;
+    try {
+      size = statSync(path).size;
+    } catch {
+      return null;
+    }
+    if (size < this.offset) this.offset = 0; // rewritten
+    if (size === this.offset) return [];
+    const { lines, consumed } = readCompleteLines(path, this.offset, size);
+    this.offset += consumed;
+    return lines;
+  }
+}
+
 /**
  * Follows a transcript as Claude Code appends to it. Claude Code writes one line per finished
  * content block, so polling a few times a second keeps the view within a step of the terminal.
@@ -19,7 +39,7 @@ export function findTranscript(projectsDir: string, sessionId: string): string |
  */
 export class TranscriptTail {
   private path: string | null = null;
-  private offset = 0;
+  private file = new FileTail();
 
   constructor(
     private projectsDir: string,
@@ -31,26 +51,20 @@ export class TranscriptTail {
     if (sessionId === this.sessionId) return;
     this.sessionId = sessionId;
     this.path = null;
-    this.offset = 0;
+    this.file = new FileTail();
   }
 
   /** New complete lines since the last call. */
   poll(): string[] {
     this.path ??= findTranscript(this.projectsDir, this.sessionId);
     if (!this.path) return [];
-    let size: number;
-    try {
-      size = statSync(this.path).size;
-    } catch {
+    const lines = this.file.poll(this.path);
+    if (!lines) {
       // Gone: Claude Code moves the whole file to another project folder when the session enters a
       // worktree. Find it there and carry on from the same offset.
       this.path = null;
       return [];
     }
-    if (size < this.offset) this.offset = 0; // rewritten
-    if (size === this.offset) return [];
-    const { lines, consumed } = readCompleteLines(this.path, this.offset, size);
-    this.offset += consumed;
     return lines;
   }
 }

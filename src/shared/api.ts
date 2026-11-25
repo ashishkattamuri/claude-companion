@@ -20,6 +20,32 @@ export type { ActionResult, CatalogPlugin, MarketplaceAction, PluginAction, Plug
 export type { AuditView, HeavyItem };
 export type { AuditFindingView, AuditStepRef } from '../analyze/audit/view.js';
 
+/**
+ * - running: working. needs: waiting for an approval. waiting: done for now, but its own background
+ *   work hasn't reported back. stopped: you stopped it. finished: it reported back.
+ * - ended: never reported back, and the session it ran in is gone.
+ */
+export type AgentStatus = 'running' | 'needs' | 'waiting' | 'stopped' | 'finished' | 'ended';
+
+/** A subagent of a session, as Claude Code records it beside the session's transcript. */
+export interface AgentInfo {
+  id: string;
+  /** The agent that started it; null when the main conversation did. */
+  parentId: string | null;
+  name: string;
+  type: string;
+  status: AgentStatus;
+  /** What it is doing now: "Running npm test", "Thinking", "Finished". */
+  activity: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  tokens: number | null;
+  /** The launching call in its parent's transcript. */
+  toolUseId: string | null;
+  /** null when it can be messaged; otherwise the reason, shown in the composer. */
+  readOnly: string | null;
+}
+
 /** A session's latest audit, whether one is running, and how far the session has moved on since. */
 export interface AuditState {
   audit: AuditView | null;
