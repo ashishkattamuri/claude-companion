@@ -3,12 +3,15 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as pty from 'node-pty';
 import { ConversationParser } from '../adapter/conversation.js';
-import type { SessionMode, SessionSnapshot, SessionState } from '../shared/api.js';
+import type { ConversationItem, SessionMode, SessionSnapshot, SessionState } from '../shared/api.js';
+import { AgentTracker } from './agents.js';
 import { findBackground, isAlive, readBackground, type BackgroundEntry } from './background.js';
 import { detectPrompt, menuPrompt, Screen } from './screen.js';
 import { TranscriptTail } from './transcript.js';
 
 const POLL_MS = 250;
+/** How often agents are read while none is working or being watched. */
+const IDLE_AGENTS_MS = 1000;
 /** Enough scrollback to repaint the terminal view, without keeping a long session's whole output. */
 const REPLAY_LIMIT = 512 * 1024;
 const COLS = 120;
@@ -44,7 +47,7 @@ export interface ChannelInfo {
 
 /**
  * One session as the window sees it. Events: `items` (changed conversation items), `state`,
- * `data` (terminal output chunk + stream offset), `sent` (id of a user message sent from the app),
+ * `agentItems` (an open agent's id and its changed items), `data` (terminal output chunk + stream offset), `sent` (id of a user message sent from the app),
  * `status` (status or mode changed), `turnEnded` (Claude finished a turn), `ended` (the session's
  * claude process finished).
  *
@@ -55,6 +58,9 @@ export interface ChannelInfo {
 export class SessionChannel extends EventEmitter {
   readonly parser = new ConversationParser();
   private tail: TranscriptTail;
+  private agents: AgentTracker;
+  private agentsAt = 0;
+  private openAgents = new Set<string>();
   private att: Attachment | null = null;
   private bg: BackgroundEntry | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -75,6 +81,10 @@ export class SessionChannel extends EventEmitter {
   ) {
     super();
     this.tail = new TranscriptTail(deps.projectsDir, sessionId);
+    this.agents = new AgentTracker(
+      () => this.tail.current,
+      () => this.state.cwd,
+    );
     this.mirrorPid = info.mirrorPid ?? null;
     this.state = {
       sessionId,
@@ -87,6 +97,7 @@ export class SessionChannel extends EventEmitter {
       title: info.title,
       elsewhere: info.mirrorPid ? `pid ${info.mirrorPid}` : null,
       jobId: info.jobId ?? null,
+      agents: [],
     };
     if (info.jobId) this.bg = findBackground(deps.claudeDir, info.jobId);
     this.awaitingEcho.push(...(info.sentFromApp ?? []));
@@ -182,6 +193,17 @@ export class SessionChannel extends EventEmitter {
     if (this.attached) this.att!.pty.kill();
   }
 
+  /** An agent's conversation; its new items come as `agentItems` until closeAgent. */
+  openAgent(id: string): ConversationItem[] {
+    this.openAgents.add(id);
+    return this.agents.open(id);
+  }
+
+  closeAgent(id: string): void {
+    this.openAgents.delete(id);
+    this.agents.close(id);
+  }
+
   /** Queues a message; it is typed into the session as soon as Claude Code can take input. */
   send(text: string): void {
     this.queue.push(text);
@@ -247,6 +269,7 @@ export class SessionChannel extends EventEmitter {
 
     if (this.state.mode === 'mirror') this.tickMirror();
     else if (this.bg) this.tickBackground();
+    this.tickAgents();
     this.update({ facts: { ...this.parser.facts } });
   }
 
@@ -280,6 +303,22 @@ export class SessionChannel extends EventEmitter {
       prompt || entry.status === 'waiting' ? 'waiting' : entry.status === 'busy' ? 'busy' : entry.status === 'idle' ? 'idle' : 'starting';
     this.update({ status, prompt });
     this.flush();
+  }
+
+  private tickAgents(): void {
+    const now = Date.now();
+    const active = this.openAgents.size > 0 || this.state.agents.some((a) => a.status === 'running' || a.status === 'needs');
+    if (!active && now - this.agentsAt < IDLE_AGENTS_MS) return;
+    this.agentsAt = now;
+    const { agents, changed } = this.agents.poll({
+      live: this.state.mode !== 'history',
+      startedAt: this.bg?.startedAt ?? null,
+      drivable: this.state.mode === 'attached' || this.state.mode === 'background',
+      now,
+      needs: null,
+    });
+    for (const [id, items] of changed) this.emit('agentItems', id, items);
+    this.update({ agents });
   }
 
   private tickMirror(): void {

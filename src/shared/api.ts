@@ -91,6 +91,8 @@ export interface SessionState {
   elsewhere: string | null;
   /** Background sessions: the id for `claude attach <id>`. */
   jobId: string | null;
+  /** Its subagents, in the order they started. */
+  agents: AgentInfo[];
 }
 
 export interface SessionSnapshot {
@@ -265,6 +267,9 @@ export interface CompanionApi {
   /** Starts watching a session and returns everything needed to render it. */
   openSession(sessionId: string): Promise<Result<SessionSnapshot>>;
   closeSessionView(sessionId: string): void;
+  /** An agent's conversation; its new items arrive on onAgentItems until it is closed. */
+  openAgent(sessionId: string, agentId: string): Promise<Result<ConversationItem[]>>;
+  closeAgent(sessionId: string, agentId: string): void;
   newSession(req: NewSessionRequest): Promise<Result<string>>;
   /** Sends a message; starts claude with --resume first if the session isn't running here. */
   send(sessionId: string, text: string): Promise<Result>;
@@ -353,6 +358,7 @@ export interface CompanionApi {
 
   onItems(cb: (sessionId: string, items: ConversationItem[]) => void): () => void;
   onState(cb: (state: SessionState) => void): () => void;
+  onAgentItems(cb: (sessionId: string, agentId: string, items: ConversationItem[]) => void): () => void;
   /** `end` is the stream offset after this chunk, so replay and live data join without gaps. */
   onTerminalData(cb: (sessionId: string, data: string, end: number) => void): () => void;
   /** User messages sent from the app, once they show up in the transcript. */

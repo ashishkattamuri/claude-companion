@@ -75,6 +75,7 @@ export interface ServiceDeps {
   /** Background summaries and recaps; off in end-to-end tests so they make no extra model calls. */
   analysis?: boolean;
   onItems?: (sessionId: string, items: ConversationItem[]) => void;
+  onAgentItems?: (sessionId: string, agentId: string, items: ConversationItem[]) => void;
   onState?: (state: SessionState) => void;
   onData?: (sessionId: string, data: string, end: number) => void;
   onSent?: (sessionId: string, itemId: string) => void;
@@ -591,6 +592,16 @@ export class CompanionService {
   closeSessionView(sessionId: string): void {
     const ch = this.channels.get(sessionId);
     if (ch && !ch.attached) this.dropChannel(sessionId);
+  }
+
+  openAgent(sessionId: string, agentId: string): Result<ConversationItem[]> {
+    const ch = this.channels.get(sessionId);
+    if (!ch?.state.agents.some((a) => a.id === agentId)) return { ok: false, error: 'This agent is gone.' };
+    return { ok: true, value: ch.openAgent(agentId) };
+  }
+
+  closeAgent(sessionId: string, agentId: string): void {
+    this.channels.get(sessionId)?.closeAgent(agentId);
   }
 
   private manualMode: boolean | null = null;
@@ -1229,6 +1240,7 @@ export class CompanionService {
   private channel(sessionId: string, info: ChannelInfo): SessionChannel {
     const ch = new SessionChannel(sessionId, this.channelDeps, info);
     ch.on('items', (items: ConversationItem[]) => this.d.onItems?.(sessionId, items));
+    ch.on('agentItems', (agentId: string, items: ConversationItem[]) => this.d.onAgentItems?.(sessionId, agentId, items));
     ch.on('state', (state: SessionState) => this.d.onState?.(state));
     ch.on('data', (data: string, end: number) => this.d.onData?.(sessionId, data, end));
     ch.on('sent', (itemId: string) => this.d.onSent?.(sessionId, itemId));

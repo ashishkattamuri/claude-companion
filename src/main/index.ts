@@ -55,6 +55,7 @@ app.whenReady().then(() => {
       send('navigate', id, draft);
     },
     onItems: (id, items) => send('session:items', id, items),
+    onAgentItems: (id, agentId, items) => send('session:agentItems', id, agentId, items),
     onState: (state) => send('session:state', state),
     onData: (id, data, end) => send('term:data', id, data, end),
     onSent: (id, itemId) => send('session:sent', id, itemId),
@@ -70,6 +71,8 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('session:open', (_e, id: string) => service.openSession(id));
   ipcMain.on('session:close', (_e, id: string) => service.closeSessionView(id));
+  ipcMain.handle('session:openAgent', (_e, id: string, agentId: string) => service.openAgent(id, agentId));
+  ipcMain.on('session:closeAgent', (_e, id: string, agentId: string) => service.closeAgent(id, agentId));
   ipcMain.handle('session:new', (_e, req: NewSessionRequest) => service.newSession(req));
   ipcMain.handle('session:send', (_e, id: string, text: string) => service.send(id, text));
   ipcMain.on('session:answer', (_e, id: string, key: string) => service.answer(id, key));

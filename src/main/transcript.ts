@@ -54,6 +54,11 @@ export class TranscriptTail {
     this.file = new FileTail();
   }
 
+  /** Where the transcript is, once found. */
+  get current(): string | null {
+    return this.path;
+  }
+
   /** New complete lines since the last call. */
   poll(): string[] {
     this.path ??= findTranscript(this.projectsDir, this.sessionId);
