@@ -8,7 +8,8 @@
 //                                        a side chat: answers in a fork of a session, never touching it
 //   fake -p /context --resume <id> …     the context breakdown report, shaped like Claude Code's
 // A prompt containing "make-edits" edits and writes files, recorded as Claude Code records them.
-// A prompt containing "fan-out" starts two background agents, recorded as Claude Code records them.
+// A prompt containing "fan-out" starts two background agents, recorded as Claude Code records them,
+//                                      with the agent panel: arrow keys, Enter, x, and typing to the open one.
 // The daemon registers in <claude dir>/sessions/<pid>.json (kind "bg"), appends to the transcript,
 // and shows a numbered permission menu for prompts containing "needs-approval".
 import { spawn } from 'node:child_process';
@@ -222,6 +223,7 @@ function runDaemon([sessionId, ...args]) {
   mkdirSync(join(claudeDir, 'sessions'), { recursive: true });
   mkdirSync(join(claudeDir, 'fake-socks'), { recursive: true });
 
+  const startedAt = Date.now();
   const clients = new Set();
   let screen = '';
   const out = (s) => {
@@ -236,7 +238,7 @@ function runDaemon([sessionId, ...args]) {
     last = uuid;
   };
   const status = (s, waitingFor) =>
-    writeFileSync(registry, JSON.stringify({ pid: process.pid, sessionId, cwd, kind: 'bg', jobId: job, status: s, waitingFor }));
+    writeFileSync(registry, JSON.stringify({ pid: process.pid, sessionId, cwd, kind: 'bg', jobId: job, startedAt, status: s, waitingFor }));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let pending = null;
   let line = '';
@@ -253,6 +255,8 @@ function runDaemon([sessionId, ...args]) {
   function closeMenu(note) {
     menu = null;
     out(`\x1b[2J\x1b[H${note}\n\n❯ `);
+    said.push(note);
+    draw();
     status('idle');
   }
   function menuKeys(chunk) {
@@ -275,12 +279,16 @@ function runDaemon([sessionId, ...args]) {
       record({ type: 'attachment', attachment: { type: 'deferred_tools_delta', addedNames: ['WebSearch', ...(hasTool ? ['mcp__companion__start_new_chat'] : [])], removedNames: [] } });
     }
     record({ type: 'user', message: { role: 'user', content: prompt } });
+    said.push(`> ${prompt}`);
+    if (agents.length) clear();
     out(`\n> ${prompt}\n`);
+    draw();
     status('busy');
     await sleep(150);
     if (prompt.includes('needs-approval')) {
       pending = `toolu_${randomUUID().slice(0, 8)}`;
       record({ type: 'assistant', message: { role: 'assistant', model: 'claude-fake-1', content: [{ type: 'tool_use', id: pending, name: 'Bash', input: { command: 'touch approved.txt', description: 'Create a marker file' } }] } });
+      if (agents.length) clear();
       out("\n Bash command\n Create a marker file\n\n touch approved.txt\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again\n   3. No\n\n Esc to cancel\n");
       // Like Claude Code, the registry says "waiting" a moment after the dialog is drawn.
       const id = pending;
@@ -321,11 +329,57 @@ function runDaemon([sessionId, ...args]) {
   function agentRecord(agent, rec) {
     appendFileSync(join(agentsDir(), `agent-${agent.id}.jsonl`), `${JSON.stringify({ uuid: randomUUID(), sessionId, cwd, isSidechain: true, agentId: agent.id, timestamp: new Date().toISOString(), ...rec })}\n`);
   }
+  // The panel: `open` is the agent on screen (null: main), `sel` the row the arrow keys are on.
+  const said = [];
+  let open = null;
+  let sel = null;
+  const clear = () => {
+    screen = '';
+    out('\x1b[2J\x1b[H');
+  };
+  // Like Claude Code, an agent that is over stays listed a while, and for as long as it is on screen.
+  const listed = () => agents.filter((a) => !a.over || a === open || Date.now() - a.over < 30_000);
+  function draw() {
+    if (!agents.length || pending || menu !== null) return;
+    const rows = listed();
+    const title = open ? open.name : 'demo-session';
+    const body = open ? `› From main\n❯ ${open.prompt}` : said.slice(-8).join('\n\n');
+    const hint = open ? '\x1b[2mMessage @general-purpose…\x1b[0m' : '';
+    const row = (a, label) => `${sel === a ? '❯' : ' '} ${open === a ? '⏺' : '◯'} ${label}\n`;
+    clear();
+    out(`${body}\n${'─'.repeat(16)} ${title} ─\n❯ ${line ? line.replaceAll('\n', '\n  ') : hint}\n${'─'.repeat(36)}\n  demo-app\n${rows.length ? `${sel === 'main' ? '❯' : ' '} ${open ? '◯' : '⏺'} main\n${rows.map((a) => row(a, `general-purpose  ${a.name}   5s`)).join('')}` : ''}`);
+  }
+  function stopAgent(agent) {
+    agent.over = Date.now();
+    agentMeta(agent, { stoppedByUser: true });
+  }
+  function panelKeys(chunk) {
+    for (const key of chunk.match(/\x1b\[200~[\s\S]*?\x1b\[201~|\x1b\[[A-Z]|[\s\S]/g) ?? []) {
+      const order = ['main', ...listed()];
+      const at = order.indexOf(sel ?? open ?? 'main');
+      if (key === '\x1b[B') sel = sel === null ? (open ?? 'main') : order[Math.min(at + 1, order.length - 1)];
+      else if (key === '\x1b[A') sel = sel === null || at === 0 ? null : order[at - 1];
+      else if (key === '\r' && sel !== null) open = sel === 'main' ? null : sel;
+      else if (key === '\r') {
+        const text = line.trim();
+        line = '';
+        if (text && open) agentRecord(open, { type: 'attachment', attachment: { type: 'queued_command', prompt: text, origin: { kind: 'human' }, isMeta: true } });
+        else if (text) void handle(text);
+      } else if (key === '\x1b' && open) stopAgent(open);
+      else if (key === 'x' && sel !== null && sel !== 'main') stopAgent(sel);
+      else {
+        sel = null;
+        if (key === '\x7f') line = line.slice(0, -1);
+        else line += key.replace(/\x1b\[20[01]~/g, '').replace(/\x1b/g, '');
+      }
+    }
+    draw();
+  }
   const agentsDir = () => join(projectDir, sessionId, 'subagents');
   const agentMeta = (agent, extra = {}) =>
     writeFileSync(join(agentsDir(), `agent-${agent.id}.meta.json`), JSON.stringify({ agentType: 'general-purpose', description: agent.name, toolUseId: agent.toolUseId, spawnDepth: 1, ...extra }));
   function startAgent(name, prompt, call) {
-    const agent = { id: `a${randomUUID().slice(0, 8)}`, name, toolUseId: `toolu_${randomUUID().slice(0, 8)}` };
+    const agent = { id: `a${randomUUID().slice(0, 8)}`, name, prompt, toolUseId: `toolu_${randomUUID().slice(0, 8)}` };
     agents.push(agent);
     mkdirSync(agentsDir(), { recursive: true });
     agentRecord(agent, { type: 'user', message: { role: 'user', content: prompt } });
@@ -342,6 +396,7 @@ function runDaemon([sessionId, ...args]) {
       agentRecord(docs, { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t-${docs.id}`, content: 'Retry five times.' }] } });
       agentRecord(docs, { type: 'assistant', message: { role: 'assistant', model: 'claude-fake-1', content: [{ type: 'text', text: 'They recommend five attempts.' }] } });
       agentMeta(docs, { finished: true });
+      docs.over = Date.now();
       record({ type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: `<task-notification>\n<task-id>${docs.id}</task-id>\n<tool-use-id>${docs.toolUseId}</tool-use-id>\n<status>completed</status>\n</task-notification>` } });
       reply('Check docs reported back: five attempts.');
     }, 1000);
@@ -362,7 +417,9 @@ function runDaemon([sessionId, ...args]) {
         usage: { input_tokens: 40, cache_read_input_tokens: 51_960, cache_creation_input_tokens: 0, output_tokens: 25 },
       },
     });
+    said.push(`⏺ ${text}`);
     out(`\n⏺ ${text}\n\n❯ `);
+    draw();
     status('idle');
   }
   function answer(key) {
@@ -380,6 +437,7 @@ function runDaemon([sessionId, ...args]) {
   function input(chunk) {
     if (chunk.includes('\x00STOP')) return shutdown();
     if (menu !== null) return menuKeys(chunk);
+    if (agents.length && !pending) return panelKeys(chunk);
     for (const ch of chunk.replace(/\x1b\[200~|\x1b\[201~/g, '')) {
       if (pending && /[123]/.test(ch)) return answer(ch);
       if (ch === '\r' || ch === '\n') {

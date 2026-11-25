@@ -195,6 +195,7 @@ export function SessionWorkspace({
                     }}
                     onInterrupt={() => api.interrupt(sessionId)}
                     onCycleMode={() => api.cyclePermissionMode(sessionId)}
+                    onShowTerminal={() => setMode('split')}
                   />
                 </>
               )}

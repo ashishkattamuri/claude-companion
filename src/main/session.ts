@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import * as pty from 'node-pty';
 import { ConversationParser } from '../adapter/conversation.js';
 import type { ConversationItem, SessionMode, SessionSnapshot, SessionState } from '../shared/api.js';
+import { AgentControl } from './agent-control.js';
+import { readPanel } from './agent-panel.js';
 import { AgentTracker } from './agents.js';
 import { findBackground, isAlive, readBackground, type BackgroundEntry } from './background.js';
 import { detectPrompt, menuPrompt, Screen } from './screen.js';
@@ -12,10 +14,16 @@ import { TranscriptTail } from './transcript.js';
 const POLL_MS = 250;
 /** How often agents are read while none is working or being watched. */
 const IDLE_AGENTS_MS = 1000;
+/** Claude Code takes a moment to take in a paste before Enter submits it, and to clear its input after. */
+const PASTE_MS = 80;
+/** How long to wait before trying again to get a terminal back to main. */
+const RETRY_MS = 5000;
 /** Enough scrollback to repaint the terminal view, without keeping a long session's whole output. */
 const REPLAY_LIMIT = 512 * 1024;
 const COLS = 120;
 const ROWS = 36;
+/** Enough room for Claude Code to draw its input box and agent list in full. */
+const READABLE = { cols: 100, rows: 36 };
 
 export interface ChannelDeps {
   projectsDir: string;
@@ -61,6 +69,12 @@ export class SessionChannel extends EventEmitter {
   private agents: AgentTracker;
   private agentsAt = 0;
   private openAgents = new Set<string>();
+  /** Everything typed into the session goes through here. */
+  readonly control: AgentControl;
+  private retryAt = 0;
+  /** The terminal pane's own size, and whether a readable one stands in for it. */
+  private paneSize = { cols: COLS, rows: ROWS };
+  private fitted = false;
   private att: Attachment | null = null;
   private bg: BackgroundEntry | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -85,6 +99,26 @@ export class SessionChannel extends EventEmitter {
       () => this.tail.current,
       () => this.state.cwd,
     );
+    this.control = new AgentControl({
+      terminal: {
+        read: () => (this.attached ? readPanel(this.att!.screen.rows()) : null),
+        write: (data) => this.write(data),
+        dialogOpen: () => !!this.state?.prompt || this.state?.status === 'waiting',
+        wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+        fit: () => this.fit(),
+        restore: () => this.restoreSize(),
+      },
+      agents: () => this.state?.agents ?? [],
+      task: (id) => this.agents.task(id),
+      counts: () => new Map([['main', this.parser.all().length], ...this.state.agents.map((a): [string, number] => [a.id, this.agents.itemCount(a.id)])]),
+      reached: (where, text, since) =>
+        where === 'main'
+          ? this.parser.all().slice(since).some((i) => i.kind === 'user' && sameText(i.text, text))
+          : this.agents.hasMessage(where, text, since),
+      now: () => Date.now(),
+      startedAt: () => this.bg?.startedAt ?? null,
+      changed: () => this.update({ agentMessages: this.control.messages, blocked: this.control.blocked }),
+    });
     this.mirrorPid = info.mirrorPid ?? null;
     this.state = {
       sessionId,
@@ -98,6 +132,8 @@ export class SessionChannel extends EventEmitter {
       elsewhere: info.mirrorPid ? `pid ${info.mirrorPid}` : null,
       jobId: info.jobId ?? null,
       agents: [],
+      agentMessages: [],
+      blocked: null,
     };
     if (info.jobId) this.bg = findBackground(deps.claudeDir, info.jobId);
     this.awaitingEcho.push(...(info.sentFromApp ?? []));
@@ -156,6 +192,8 @@ export class SessionChannel extends EventEmitter {
       exited: false,
     };
     this.att = att;
+    this.paneSize = { cols: COLS, rows: ROWS };
+    this.fitted = false;
     att.pty.onData((chunk) => {
       att.written += chunk.length;
       att.buffer += chunk;
@@ -224,8 +262,10 @@ export class SessionChannel extends EventEmitter {
     }
   }
 
+  /** Interrupts main; Esc would stop whichever agent is on screen. A dialog takes it as it is. */
   interrupt(): void {
-    this.write('\x1b');
+    if (this.state.prompt || this.state.status === 'waiting') return this.write('\x1b');
+    void this.control.inMain(async () => this.write('\x1b'));
   }
 
   /** Shift+Tab: Claude Code cycles default → accept edits → plan mode. */
@@ -239,6 +279,27 @@ export class SessionChannel extends EventEmitter {
 
   resize(cols: number, rows: number): void {
     if (!this.attached || cols < 10 || rows < 4) return;
+    this.paneSize = { cols, rows };
+    if (!this.fitted) this.applySize(cols, rows);
+  }
+
+  /** Claude Code draws for the attached terminal that was resized last: make that this one, big enough to read. */
+  private fit(): void {
+    if (!this.attached) return;
+    this.fitted = true;
+    const { pty } = this.att!;
+    const cols = Math.max(pty.cols, READABLE.cols);
+    const rows = Math.max(pty.rows, READABLE.rows);
+    // Only a change of size makes it draw again.
+    this.applySize(cols, cols === pty.cols && rows === pty.rows ? rows + 1 : rows);
+  }
+
+  private restoreSize(): void {
+    this.fitted = false;
+    if (this.attached) this.applySize(this.paneSize.cols, this.paneSize.rows);
+  }
+
+  private applySize(cols: number, rows: number): void {
     this.att!.pty.resize(cols, rows);
     this.att!.screen.resize(cols, rows);
   }
@@ -319,6 +380,7 @@ export class SessionChannel extends EventEmitter {
     });
     for (const [id, items] of changed) this.emit('agentItems', id, items);
     this.update({ agents });
+    this.control.check();
   }
 
   private tickMirror(): void {
@@ -340,12 +402,22 @@ export class SessionChannel extends EventEmitter {
     if (!a || a.exited || !this.queue.length) return;
     if (this.state.prompt || this.state.status === 'starting' || this.state.status === 'waiting') return;
     if (this.toolsDeadline && Date.now() < this.toolsDeadline) return;
-    const text = this.queue.shift()!;
-    this.awaitingEcho.push(text);
-    // Bracketed paste keeps multi-line messages in one prompt; Enter submits it.
-    a.pty.write(`\x1b[200~${text}\x1b[201~`);
-    setTimeout(() => a.pty.write('\r'), 80);
-    this.update({ queued: [...this.queue] });
+    if (this.control.busy || Date.now() < this.retryAt) return;
+    void this.control
+      .inMain(async () => {
+        if (a.exited || !this.queue.length || this.state.prompt || this.state.status === 'waiting') return;
+        const text = this.queue.shift()!;
+        this.awaitingEcho.push(text);
+        // Bracketed paste keeps multi-line messages in one prompt; Enter submits it.
+        a.pty.write(`\x1b[200~${text}\x1b[201~`);
+        this.update({ queued: [...this.queue] });
+        await new Promise((r) => setTimeout(r, PASTE_MS));
+        if (!a.exited) a.pty.write('\r');
+        await new Promise((r) => setTimeout(r, PASTE_MS));
+      })
+      .then((typed) => {
+        if (!typed) this.retryAt = Date.now() + RETRY_MS;
+      });
   }
 
   private update(patch: Partial<SessionState>): void {

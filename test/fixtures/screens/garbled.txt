@@ -1,0 +1,21 @@
+de and report" and      
+  "Slow". Each runs for i in $(seq 1 100); do sleep 1; don
+e (Bash run_in_background false, timeout 200000), then rep
+orts done. Reply        
+  LAUNCHED.                                               
+⏺ 2 background agents launched (↓ to manage)
+   ├ Quick look at the webhook retry code and report
+   └ Slow
+  ⎿  2 skills available
+⏺ LAUNCHED
+✻ Waiting for 2 background agents to finish
+──────────────────────────────────────────────────────────
+──────────────────────────────────────────────── webhook-r
+──────────────────────────────────────────────────────────
+──────────────────────────────────────────────────────────
+──Haiku 5.5 | Context: █░░░░░░░░░ 6% (60k/1000k) | 📁 proje
+ct⏵⏵ accept edits on (shift+tab to cycle) · ← 2 agents · ↓
+ t◯ general-purpose  Quick look at the webhook retry code 
+and report                                               6
+s ◯ general-purpose  Slow                                5
+s · ↓ 41.3k tokens                                       7

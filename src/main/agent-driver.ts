@@ -7,6 +7,9 @@ export interface Terminal {
   /** Claude Code is asking something: keys would answer it. */
   dialogOpen(): boolean;
   wait(ms: number): Promise<void>;
+  /** Has the session drawn for a size that can be read here; `restore` gives the pane its own size back. */
+  fit(): void;
+  restore(): void;
 }
 
 export interface Target {
@@ -230,7 +233,9 @@ export class AgentDriver {
     const title = openAgentTitle(p);
     if (title === null || !titleMatches(title, target.name)) return false;
     // Several agents could carry this title: the task on screen must be this one's too.
-    return !target.siblings.some((s) => titleMatches(title, s.name)) || squeeze(p.body).includes(taskKey(target.task));
+    if (!target.siblings.some((s) => titleMatches(title, s.name))) return true;
+    const task = taskKey(target.task);
+    return task !== '' && squeeze(p.body).includes(task);
   }
 }
 

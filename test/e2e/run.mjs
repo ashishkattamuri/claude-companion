@@ -224,6 +224,50 @@ try {
     await strip.locator('.agent-tab', { hasText: 'Check docs' }).click();
     check('a finished agent shows its report', await until(async () => (await thread()).includes('They recommend five attempts.')));
     await strip.locator('.agent-tab', { hasText: 'Main' }).click();
+
+    // Talking to an agent, through Claude Code's own panel.
+    await strip.locator('.agent-tab', { hasText: 'Retry logic' }).click();
+    const agentBox = page.locator('.composer-box.agent textarea');
+    await agentBox.fill('use jitter\nand cap it at a minute');
+    await page.locator('.composer-box.agent .send').click();
+    check('a message to an agent is delivered', await until(async () => (await thread()).includes('Delivered · from Companion'), 15000));
+    await page.screenshot({ path: join(shots, '9b-agent-message.png') });
+    const mainFile = agentFile().replace(/\/subagents\/.*/, '.jsonl');
+    const holds = (text) => {
+      const dir = join(agentFile(), '..');
+      return [mainFile, ...readdirSync(dir).filter((f) => f.endsWith('.jsonl')).map((f) => join(dir, f))].filter((f) => readFileSync(f, 'utf8').includes(text));
+    };
+    check('…to that agent and nowhere else, as one message', holds('use jitter\\nand cap it at a minute').join() === agentFile());
+    await agentBox.fill('/compact');
+    await agentBox.press('Enter');
+    check('commands are refused for agents', await until(async () => (await page.locator('.composer-error').innerText()).includes("Commands can't be sent to an agent.")));
+    await page.getByRole('button', { name: 'Back to main' }).click();
+    await composer.fill('a note for main');
+    await composer.press('Enter');
+    check("main's messages still reach main", await until(async () => (await thread()).includes('echo: a note for main')));
+
+    // Another terminal is left on the agent: what is meant for main must still get there.
+    const { default: pty } = await import('node-pty');
+    const job = (await page.locator('.crumbs').innerText()).match(/claude attach (\w+)/)[1];
+    const other = pty.spawn(fake, ['attach', job], { name: 'xterm-256color', cols: 100, rows: 30, env });
+    let seen = '';
+    other.onData((d) => (seen = (seen + d).slice(-4000)));
+    await new Promise((r) => setTimeout(r, 400));
+    for (const key of ['\x1b[B', '\x1b[B', '\r']) {
+      other.write(key);
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    check('another terminal is looking at the agent', await until(async () => / Retry logic ─/.test(seen.slice(seen.lastIndexOf('\x1b[H')))));
+    await composer.fill('meant for main');
+    await composer.press('Enter');
+    check("a message for main reaches main while a terminal is on an agent", await until(async () => (await thread()).includes('echo: meant for main'), 15000));
+    check('…and not the agent', holds('meant for main').join() === mainFile);
+    other.kill();
+
+    await strip.locator('.agent-tab', { hasText: 'Retry logic' }).click();
+    await page.getByRole('button', { name: 'Stop this agent' }).click();
+    check('stopping an agent stops it', await until(async () => (await strip.locator('.agent-tab', { hasText: 'Retry logic' }).innerText()).includes('Stopped'), 15000));
+    await strip.locator('.agent-tab', { hasText: 'Main' }).click();
     await page.locator('.seg button', { hasText: 'Terminal' }).click();
     check('the strip is hidden in the terminal view', (await strip.count()) === 0);
     await page.locator('.seg button', { hasText: 'Conversation' }).click();

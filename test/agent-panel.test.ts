@@ -24,9 +24,17 @@ describe('readPanel', () => {
     ['waiting', 'same-name-background-agents', null, ['*main', '>general-purpose  waiting on 1 shell · Same name · since 6:49 PM', 'general-purpose  waiting on 1 shell · Same name · since 6:49 PM']],
     ['one-left', 'parallel-background-sleep-agents', null, ['>*main', 'general-purpose  Running 100-second sleep loop']],
     ['no-agents', 'fix-login', null, []],
+    ['narrow', 'webhook-retry-background-agents', null, ['*main', 'general-purpose  Quick look at … 6s · ↓ 41.4k tokens', 'general-purpose  Slow']],
+    ['tiny', 'webhook-retry-background-agents', null, []],
   ])('%s', (name, title, open, rows) => {
     const p = panel(name);
     expect([p.title, openAgentTitle(p), labels(p)]).toEqual([title, open, rows]);
+  });
+
+  it('knows an agent is open from the input when there is no room for the list', () => {
+    const rule = '─'.repeat(38);
+    const p = readPanel([{ text: `${rule} Alpha count ─`, dim: false }, { text: '❯ Message @general-purpose…', dim: true }, { text: rule, dim: false }])!;
+    expect(openAgentTitle(p)).toBe('Alpha count');
   });
 
   it('knows when the list goes on above or below', () => {
@@ -41,7 +49,7 @@ describe('readPanel', () => {
     expect(panel('agent-open').body).toContain('Run the bash command sleep 12');
   });
 
-  it.each(['permission', 'permission-second', 'tasks-dialog'])('cannot read %s', (name) => {
+  it.each(['permission', 'permission-second', 'tasks-dialog', 'garbled'])('cannot read %s', (name) => {
     expect(readPanel(screen(name))).toBeNull();
   });
 

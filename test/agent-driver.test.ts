@@ -1,87 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AgentDriver, type Target, type Terminal } from '../src/main/agent-driver.js';
-import type { Panel } from '../src/main/agent-panel.js';
-
-const MAIN = -1;
-interface FakeAgent {
-  name: string;
-  task: string;
-  /** What its row reads, when not its name. */
-  label?: string;
-}
-
-/** Claude Code's panel as observed: arrow keys, Enter and x act on what is selected; everything else is typed. */
-class FakePanel implements Terminal {
-  open = MAIN;
-  selected: number | null = null;
-  input = '';
-  hint = false;
-  dialog = false;
-  readable = true;
-  ignoreDowns = 0;
-  /** Reads right after a key that find a half-drawn screen. */
-  redraw = 0;
-  private redrawing = 0;
-  /** Reads before a key shows on screen. */
-  lag = 0;
-  sent: [string, string][] = [];
-  stopped: string[] = [];
-  keys: string[] = [];
-  before: (data: string, p: FakePanel) => void = () => {};
-  private drawn: Panel | null = null;
-  private stale = 0;
-  constructor(public agents: FakeAgent[]) {}
-
-  dialogOpen = () => this.dialog;
-  wait = async () => {};
-  read(): Panel | null {
-    if (!this.readable || this.redrawing-- > 0) return null;
-    if (this.stale > 0 && this.drawn) {
-      this.stale--;
-      return this.drawn;
-    }
-    return (this.drawn = this.draw());
-  }
-  private draw(): Panel {
-    const top = Math.max(0, Math.min((this.selected ?? 0) - 4, this.agents.length - 5));
-    const shown = this.agents.map((a, i) => ({ a, i })).slice(top, top + 5);
-    return {
-      title: this.open === MAIN ? 'session-name' : this.agents[this.open]!.name,
-      input: this.input || (this.hint ? 'Try this' : ''),
-      hint: !this.input && this.hint,
-      rows: [
-        { label: 'main', main: true, open: this.open === MAIN, selected: this.selected === MAIN },
-        ...shown.map(({ a, i }) => ({ label: `general-purpose  ${a.label ?? a.name}`, main: false, open: this.open === i, selected: this.selected === i })),
-      ],
-      more: { up: top > 0, down: top + 5 < this.agents.length },
-      body: this.open === MAIN ? 'main chat' : `› From main\n❯ ${this.agents[this.open]!.task.replace(/(.{30})/g, '$1\n  ').replace(/`/g, '')}`,
-    };
-  }
-  write(data: string): void {
-    this.before(data, this);
-    this.keys.push(data);
-    this.stale = this.lag;
-    this.redrawing = this.redraw;
-    const paste = data.match(/^\x1b\[200~([\s\S]*)\x1b\[201~$/)?.[1];
-    if (paste !== undefined) {
-      this.input += paste;
-      this.selected = null;
-    } else if (data === '\x1b[B') {
-      if (this.ignoreDowns-- > 0) return;
-      this.selected = this.selected === null ? this.open : Math.min(this.selected + 1, this.agents.length - 1);
-    } else if (data === '\x1b[A') {
-      if (this.selected === null) this.input = 'recalled from history';
-      else this.selected = this.selected === MAIN ? null : this.selected - 1;
-    } else if (data === '\r') {
-      if (this.selected !== null) this.open = this.selected;
-      else if (this.input) {
-        this.sent.push([this.open === MAIN ? 'main' : this.agents[this.open]!.task, this.input]);
-        this.input = '';
-      }
-    } else if (data === 'x' && this.selected !== null && this.selected !== MAIN) this.stopped.push(this.agents[this.selected]!.task);
-    else this.input += data;
-  }
-}
+import { AgentDriver, type Target } from '../src/main/agent-driver.js';
+import { FakePanel, MAIN, type FakeAgent } from './helpers/fake-panel.js';
 
 const named = (...names: string[]): FakeAgent[] => names.map((name) => ({ name, task: `${name} task` }));
 const target = (p: FakePanel, i: number): Target => ({
@@ -180,6 +99,12 @@ describe('AgentDriver.send', () => {
     const same = 'Review the webhook sender and everything that calls it, very carefully, file ';
     const p = new FakePanel([{ name: 'Same', task: `${same}one` }, { name: 'Same', task: `${same}two` }]);
     expect(await driver(p).send(target(p, 1), 'hi')).toMatchObject({ ok: false });
+    expect(p.sent).toEqual([]);
+  });
+
+  it('refuses a same-named agent whose task is not known', async () => {
+    const p = new FakePanel([{ name: 'Same', task: 'One thing' }, { name: 'Same', task: 'Another thing' }]);
+    expect(await driver(p).send({ name: 'Same', task: '', siblings: [{ name: 'Same', task: 'One thing' }] }, 'hi')).toMatchObject({ ok: false });
     expect(p.sent).toEqual([]);
   });
 

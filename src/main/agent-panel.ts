@@ -26,7 +26,8 @@ export interface Panel {
   body: string;
 }
 
-const RULE = /^─{10,}/;
+/** Short in a narrow terminal, where the title takes most of the line. */
+const RULE = /^─{2,}/;
 const PLAIN_RULE = /^─{10,}\s*$/;
 const ROW = /^([❯ ])\s+([⏺◯])\s+(.*)$/;
 const MAIN = /^main(\s+↑ \d+ more)?\s*$/;
@@ -63,8 +64,9 @@ export function readPanel(rows: { text: string; dim: boolean }[]): Panel | null 
 
 /** The agent open in the terminal; null while it shows main. */
 export function openAgentTitle(p: Panel): string | null {
-  if (!p.rows.length || p.rows.some((r) => r.open && r.main)) return null;
-  return p.title;
+  // In a short terminal the list isn't drawn; the input still says whom it would message.
+  if (!p.rows.length) return p.hint && p.input.startsWith('Message @') ? p.title : null;
+  return p.rows.some((r) => r.open && r.main) ? null : p.title;
 }
 
 /** Whether a title on screen, possibly cut short, is this agent's description. */

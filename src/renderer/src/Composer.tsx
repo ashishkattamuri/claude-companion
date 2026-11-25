@@ -9,6 +9,7 @@ interface Props {
   onSend: (text: string) => Promise<string | null>;
   onInterrupt: () => void;
   onCycleMode: () => void;
+  onShowTerminal: () => void;
 }
 
 const MODE_LABEL: Record<string, string> = {
@@ -23,7 +24,7 @@ const MODE_LABEL: Record<string, string> = {
 
 export { shortModel };
 
-export function Composer({ state, draft, onSend, onInterrupt, onCycleMode }: Props) {
+export function Composer({ state, draft, onSend, onInterrupt, onCycleMode, onShowTerminal }: Props) {
   const [text, setText] = useState(draft ?? '');
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -75,6 +76,14 @@ export function Composer({ state, draft, onSend, onInterrupt, onCycleMode }: Pro
         <div className="model-note" role="status">
           Switching models processes this chat's ~{tokens(ctx)} tokens again at full price on your next message, since each model has its own cache.
           A hand-off to a fresh session starts small instead.
+        </div>
+      )}
+      {state.blocked && (
+        <div className="composer-error" role="alert">
+          {state.blocked}{' '}
+          <button className="link" onClick={onShowTerminal}>
+            Show terminal
+          </button>
         </div>
       )}
       {error && (

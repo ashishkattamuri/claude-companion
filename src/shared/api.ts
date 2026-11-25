@@ -93,6 +93,10 @@ export interface SessionState {
   jobId: string | null;
   /** Its subagents, in the order they started. */
   agents: AgentInfo[];
+  /** Messages sent from here to its agents. */
+  agentMessages: AgentMessage[];
+  /** Why something is being held back, or where a terminal was left; null when all is well. */
+  blocked: string | null;
 }
 
 export interface SessionSnapshot {
@@ -118,6 +122,16 @@ export interface SessionListItem extends SessionRow {
   /** The latest audit: the share of the session's cost it found wasted. */
   audit: { share: number; reviewed: boolean } | null;
   auditing: boolean;
+}
+
+/** A message sent from Companion to an agent. */
+export interface AgentMessage {
+  id: string;
+  agentId: string;
+  text: string;
+  /** opening: getting to the agent. queued: typed, for after its current step. delivered: in its transcript. */
+  status: 'opening' | 'queued' | 'delivered' | 'failed';
+  error: string | null;
 }
 
 /** Context tools and links for one session. */
@@ -270,6 +284,9 @@ export interface CompanionApi {
   /** An agent's conversation; its new items arrive on onAgentItems until it is closed. */
   openAgent(sessionId: string, agentId: string): Promise<Result<ConversationItem[]>>;
   closeAgent(sessionId: string, agentId: string): void;
+  /** Types a message to an agent, through Claude Code's own panel. Its progress is in the session's state. */
+  sendToAgent(sessionId: string, agentId: string, text: string): Promise<Result<string>>;
+  stopAgent(sessionId: string, agentId: string): Promise<Result>;
   newSession(req: NewSessionRequest): Promise<Result<string>>;
   /** Sends a message; starts claude with --resume first if the session isn't running here. */
   send(sessionId: string, text: string): Promise<Result>;

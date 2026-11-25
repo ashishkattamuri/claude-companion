@@ -26,11 +26,20 @@ interface Props {
   onOpenAgent?: (agentId: string) => void;
   /** An agent's conversation: who started it. */
   from?: string;
+  /** Messages sent to an agent that its transcript doesn't have yet. */
+  pending?: PendingMessage[];
+}
+
+export interface PendingMessage {
+  id: string;
+  text: string;
+  note: string;
+  failed: boolean;
 }
 
 const NO_AGENTS: AgentInfo[] = [];
 
-export function Conversation({ items, state, sentFromApp, onAnswer, onShowTerminal, focus, sideChats, onAskSide, onOpenSide, onOpenAgent, from }: Props) {
+export function Conversation({ items, state, sentFromApp, onAnswer, onShowTerminal, focus, sideChats, onAskSide, onOpenSide, onOpenAgent, from, pending }: Props) {
   const turns = toTurns(items);
   const threads = new Map<string, SideChat[]>();
   for (const c of sideChats ?? []) if (c.anchor.id) threads.set(c.anchor.id, [...(threads.get(c.anchor.id) ?? []), c]);
@@ -85,6 +94,12 @@ export function Conversation({ items, state, sentFromApp, onAnswer, onShowTermin
           <div className="u-msg queued" key={`q${i}`}>
             {q}
             <span className="via">queued · sends when Claude is ready</span>
+          </div>
+        ))}
+        {pending?.map((m) => (
+          <div className="u-msg queued" key={m.id}>
+            {m.text}
+            <span className={`via ${m.failed ? 'bad' : ''}`}>{m.note}</span>
           </div>
         ))}
         {state.prompt?.kind === 'menu' && <MenuCard lines={state.prompt.lines} queued={state.queued.length} onKey={onAnswer} onShowTerminal={onShowTerminal} />}
@@ -165,7 +180,7 @@ const TurnView = memo(function TurnView({
             <div className="u-text">{turn.user.text}</div>
             {turn.user.images > 0 && <div className="via">{turn.user.images} image(s) attached</div>}
             <span className="via">
-              {time(turn.user.ts)} · {fromApp ? 'from Companion' : 'typed in the terminal'}
+              {time(turn.user.ts)} · {fromApp ? (from ? 'Delivered · from Companion' : 'from Companion') : 'typed in the terminal'}
             </span>
           </div>
           {onAskSide && (

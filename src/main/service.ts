@@ -604,6 +604,20 @@ export class CompanionService {
     this.channels.get(sessionId)?.closeAgent(agentId);
   }
 
+  sendToAgent(sessionId: string, agentId: string, text: string): Promise<Result<string>> {
+    const ch = this.channels.get(sessionId);
+    if (!ch) return Promise.resolve({ ok: false, error: 'This session is not open.' });
+    ch.attach();
+    return ch.control.send(agentId, text);
+  }
+
+  stopAgent(sessionId: string, agentId: string): Promise<Result> {
+    const ch = this.channels.get(sessionId);
+    if (!ch) return Promise.resolve({ ok: false, error: 'This session is not open.' });
+    ch.attach();
+    return ch.control.stop(agentId);
+  }
+
   private manualMode: boolean | null = null;
 
   /** Whether the installed Claude Code has the `manual` permission mode (checked once, from `--help`). */
