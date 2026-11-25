@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { openAgentTitle, readPanel, titleMatches, unsentText, type Panel } from '../src/main/agent-panel.js';
-import { Screen } from '../src/main/screen.js';
+import { matchApproval, openAgentTitle, readPanel, titleMatches, unsentText, type Panel } from '../src/main/agent-panel.js';
+import { detectPrompt, Screen } from '../src/main/screen.js';
 
 /** Screens recorded from Claude Code 2.1.331 and 2.1.332. A leading ~ marks a line drawn dim after its first character. */
 const screen = (name: string) =>
@@ -84,6 +84,52 @@ describe('titleMatches', () => {
     expect(titleMatches('Alpha', 'Alpha count')).toBe(false);
     expect(titleMatches('…', 'Alpha count')).toBe(false);
     expect(titleMatches('Alpha  count', 'Alpha count ')).toBe(true);
+  });
+});
+
+describe('approvals from agents', () => {
+  const lines = (name: string) => screen(name).map((r) => r.text);
+  const pending = (id: string, command: string, type = 'general-purpose') => ({ id, type, name: 'Bash', input: { command } as Record<string, unknown> });
+
+  it('names the type of agent that is asking', () => {
+    expect(detectPrompt(lines('permission'))).toMatchObject({ kind: 'permission', header: 'Bash command', agent: { type: 'general-purpose', id: null } });
+    expect(detectPrompt(lines('permission-second'))).toMatchObject({ header: 'Bash command', agent: { type: 'general-purpose' } });
+  });
+
+  it('finds the header of a long command', () => {
+    const long = lines('permission').flatMap((l) => (l.trim() === 'touch alpha.txt' ? Array.from({ length: 25 }, (_, i) => ` echo ${i} \\`) : [l]));
+    expect(detectPrompt(long)).toMatchObject({ agent: { type: 'general-purpose' } });
+  });
+
+  it('finds the agent by the command on screen', () => {
+    const all = [pending('a', 'touch alpha.txt'), pending('b', 'sleep 60 && touch beta.txt')];
+    expect(matchApproval(lines('permission'), 'general-purpose', all)?.id).toBe('a');
+    expect(matchApproval(lines('permission-second'), 'general-purpose', all)?.id).toBe('b');
+  });
+
+  it('finds a wrapped command', () => {
+    const wrapped = lines('permission').map((l) => (l.trim() === 'touch alpha.txt' ? ' touch' : l));
+    wrapped.splice(wrapped.indexOf(' touch') + 1, 0, '   alpha.txt');
+    expect(matchApproval(wrapped, 'general-purpose', [pending('a', 'touch alpha.txt')])?.id).toBe('a');
+  });
+
+  it('finds an edit by its file', () => {
+    const edit = ['─'.repeat(40), ' Edit file · from the general-purpose agent', ' src/webhooks/send.ts', ' Do you want to make this edit to send.ts?', ' ❯ 1. Yes', '   2. No'];
+    const call = { id: 'e', type: 'general-purpose', name: 'Edit', input: { file_path: '/repo/src/webhooks/send.ts' } };
+    expect(matchApproval(edit, 'general-purpose', [call, pending('a', 'ls')])?.id).toBe('e');
+  });
+
+  it.each([
+    ['two agents run the same command', [pending('a', 'touch alpha.txt'), pending('b', 'touch alpha.txt')]],
+    ['none does', [pending('a', 'npm test')]],
+    ['it is another type of agent', [pending('a', 'touch alpha.txt', 'Explore')]],
+    ['the command is empty', [pending('a', '')]],
+  ])('does not guess when %s', (_n, all) => {
+    expect(matchApproval(lines('permission'), 'general-purpose', all)).toBeNull();
+  });
+
+  it('looks only at the dialog, not at the chat above it', () => {
+    expect(matchApproval(['touch beta.txt', ...lines('permission')], 'general-purpose', [pending('b', 'touch beta.txt')])).toBeNull();
   });
 });
 

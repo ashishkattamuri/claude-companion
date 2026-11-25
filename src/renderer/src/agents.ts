@@ -1,4 +1,4 @@
-import type { AgentInfo, AgentStatus, ConversationItem } from '../../shared/api.js';
+import type { AgentInfo, AgentStatus, ConversationItem, PromptAgent } from '../../shared/api.js';
 
 type Tool = Extract<ConversationItem, { kind: 'tool' }>;
 
@@ -39,6 +39,19 @@ export function agentCounts(agents: AgentInfo[]): string {
     return n ? [`${n} ${label}`] : [];
   });
   return [`${agents.length} agent${agents.length === 1 ? '' : 's'}`, ...parts].join(' · ');
+}
+
+/** What a session's agents are up to, for its header and the session list. */
+export function agentsLabel(a: { working: number; needsYou: number } | null): string | null {
+  if (!a) return null;
+  if (a.needsYou) return a.needsYou === 1 ? '1 agent needs you' : `${a.needsYou} agents need you`;
+  return a.working ? `${a.working} agent${a.working === 1 ? '' : 's'} working` : null;
+}
+
+/** Who a dialog is from. */
+export function asker(agent: PromptAgent | null): string {
+  if (!agent) return 'Claude';
+  return agent.name ?? `${/^[aeiou]/i.test(agent.type) ? 'An' : 'A'} ${agent.type} agent`;
 }
 
 /** "31s", "2m 14s", "1h 5m": how long the agent has been at it. */

@@ -83,4 +83,33 @@ export function unsentText(p: Panel): boolean {
   return p.input !== '' && !p.hint;
 }
 
+/** A call an agent made that has no result yet. */
+export interface PendingCall {
+  id: string;
+  type: string;
+  name: string;
+  input: Record<string, unknown>;
+}
+
+/** The agent behind the dialog on screen: the only one of its type whose waiting call is shown there. */
+export function matchApproval(screen: string[], type: string, pending: PendingCall[]): PendingCall | null {
+  const header = screen.findLastIndex((l) => /· from the .+ agent/.test(l));
+  if (header < 0) return null;
+  const dialog = squeeze(screen.slice(header + 1).join(''));
+  const matches = pending.filter((c) => {
+    if (c.type !== type) return false;
+    const key = squeeze(callKey(c.input)).slice(0, 80);
+    return key !== '' && dialog.includes(key);
+  });
+  return new Set(matches.map((c) => c.id)).size === 1 ? matches.at(-1)! : null;
+}
+
+/** What a dialog shows of a call. */
+function callKey(input: Record<string, unknown>): string {
+  for (const k of ['command', 'url', 'query', 'pattern', 'skill']) if (typeof input[k] === 'string') return input[k];
+  for (const k of ['file_path', 'notebook_path']) if (typeof input[k] === 'string') return input[k].split('/').at(-1)!;
+  return '';
+}
+
+const squeeze = (s: string) => s.replace(/\s+/g, '');
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim();

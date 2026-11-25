@@ -13,6 +13,8 @@ export interface LiveSession {
   kind: string | null;
   /** Short id that `claude attach` takes; background sessions only. */
   jobId: string | null;
+  /** When its process started. */
+  startedAt: number | null;
 }
 
 /**
@@ -52,6 +54,7 @@ export function readLiveSessions(claudeDir: string): LiveSession[] {
       version: e.version ?? null,
       kind: e.kind ?? null,
       jobId: e.jobId ?? null,
+      startedAt: typeof e.startedAt === 'number' ? e.startedAt : null,
     }));
 }
 

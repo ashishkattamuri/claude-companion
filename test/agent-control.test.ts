@@ -159,6 +159,19 @@ describe('messages to agents', () => {
     expect(statuses()).toEqual([['b', 'use jitter', 'delivered', null]]);
   });
 
+  it('is delivered as soon as it shows there, while the terminal is still being put back', async () => {
+    let seen: unknown;
+    panel.before = (d) => {
+      if (d !== '\x1b[A' || !panel.sent.length || seen) return;
+      landed.b!.push('use jitter');
+      control.check();
+      seen = statuses();
+    };
+    await control.send('b', 'use jitter');
+    expect(seen).toEqual([['b', 'use jitter', 'delivered', null]]);
+    expect(statuses()).toEqual(seen);
+  });
+
   it('does not take an earlier identical message for this one', async () => {
     landed.b!.push('ok');
     await control.send('b', 'ok');

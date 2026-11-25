@@ -3,7 +3,7 @@ import { api } from './api';
 import { ColdCacheNote } from './CacheStatus';
 import { AgentStrip } from './AgentStrip';
 import { AgentView } from './AgentView';
-import { stripAgents } from './agents';
+import { agentsLabel, stripAgents } from './agents';
 import { AuditPanel, useAudit, wasteLabel } from './AuditPanel';
 import { Composer, shortModel } from './Composer';
 import { Conversation } from './Conversation';
@@ -52,7 +52,9 @@ export function SessionWorkspace({
   const openSide = useCallback((chatId: string) => setSide({ chatId }), []);
   if (!view) return <div className="loading">Loading session…</div>;
   const { state, items } = view;
-  const status = state.mode === 'mirror' ? { label: 'View only · plain terminal', tone: 'muted' } : STATUS[state.status]!;
+  const agentsNow = { working: state.agents.filter((a) => a.status === 'running').length, needsYou: state.agents.filter((a) => a.status === 'needs').length };
+  const agentsStatus = agentsLabel(agentsNow);
+  const ownStatus = state.mode === 'mirror' ? { label: 'View only · plain terminal', tone: 'muted' } : STATUS[state.status]!;
   const lastUserTs = items.findLast((i) => i.kind === 'user')?.ts ?? null;
   const strip = stripAgents(state.agents, lastUserTs, viewing);
   const agent = state.agents.find((a) => a.id === viewing) ?? null;
@@ -61,8 +63,10 @@ export function SessionWorkspace({
     setMode('conversation');
     setFocus({ id, at: Date.now() });
   };
-  const working = state.agents.filter((a) => a.status === 'running').length;
-  const mainNow = state.status === 'waiting' ? 'Needs you' : working && state.status !== 'stopped' ? `Waiting on ${working} agent${working === 1 ? '' : 's'}` : status.label;
+  // While agents are active they are the news, unless main itself is asking something.
+  const status = agentsStatus && state.mode !== 'mirror' && !(state.status === 'waiting' && !agentsNow.needsYou) ? { label: agentsStatus, tone: agentsNow.needsYou ? 'amber' : 'green' } : ownStatus;
+  const { working } = agentsNow;
+  const mainNow = state.status === 'waiting' && !agentsNow.needsYou ? 'Needs you' : working ? `Waiting on ${working} agent${working === 1 ? '' : 's'}` : ownStatus.label;
   const running = state.mode === 'attached' || state.mode === 'background';
   const runAudit = () =>
     void api.runAudit(sessionId).then((r) => {

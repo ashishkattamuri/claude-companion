@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as pty from 'node-pty';
 import { ConversationParser } from '../adapter/conversation.js';
-import type { ConversationItem, SessionMode, SessionSnapshot, SessionState } from '../shared/api.js';
+import type { AgentInfo, ConversationItem, SessionMode, SessionSnapshot, SessionState } from '../shared/api.js';
 import { AgentControl } from './agent-control.js';
-import { readPanel } from './agent-panel.js';
+import { matchApproval, readPanel } from './agent-panel.js';
 import { AgentTracker } from './agents.js';
 import { findBackground, isAlive, readBackground, type BackgroundEntry } from './background.js';
 import { detectPrompt, menuPrompt, Screen } from './screen.js';
@@ -360,6 +360,13 @@ export class SessionChannel extends EventEmitter {
       prompt = null;
     }
 
+    // Claude Code only says what type of agent is asking; its transcript may say which a moment later.
+    if (this.attached && prompt && (prompt.kind === 'permission' || prompt.kind === 'choice') && prompt.agent && !prompt.agent.id) {
+      const call = matchApproval(this.att!.screen.lines(), prompt.agent.type, this.agents.pending());
+      const name = call && this.state.agents.find((a) => a.id === call.id)?.name;
+      if (call && name) prompt = { ...prompt, agent: { type: call.type, id: call.id, name, tool: { name: call.name, input: call.input } } };
+    }
+
     const status: SessionState['status'] =
       prompt || entry.status === 'waiting' ? 'waiting' : entry.status === 'busy' ? 'busy' : entry.status === 'idle' ? 'idle' : 'starting';
     this.update({ status, prompt });
@@ -376,10 +383,13 @@ export class SessionChannel extends EventEmitter {
       startedAt: this.bg?.startedAt ?? null,
       drivable: this.state.mode === 'attached' || this.state.mode === 'background',
       now,
-      needs: null,
+      needs: promptAgent(this.state.prompt),
     });
     for (const [id, items] of changed) this.emit('agentItems', id, items);
+    const before = agentTally(this.state.agents);
     this.update({ agents });
+    // The session list counts them too.
+    if (agentTally(agents) !== before) this.emit('status');
     this.control.check();
   }
 
@@ -444,5 +454,7 @@ function readStatus(claudeDir: string, pid: number): string | null {
   }
 }
 
+const promptAgent = (p: SessionState['prompt']) => (p?.kind === 'permission' || p?.kind === 'choice' ? (p.agent?.id ?? null) : null);
+const agentTally = (agents: AgentInfo[]) => ['running', 'needs'].map((s) => agents.filter((a) => a.status === s).length).join();
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
 const sameText = (a: string, b: string) => squash(a) === squash(b);

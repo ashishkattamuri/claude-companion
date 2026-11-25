@@ -202,6 +202,7 @@ try {
     const card = page.locator('.agent-card').last();
     check('the strip lists main and both agents', await until(async () => (await strip.locator('.agent-tab b').allInnerTexts()).join() === 'Main,Retry logic,Check docs'));
     check('the card counts them by what they are doing', await until(async () => (await card.locator('header').innerText()) === '2 agents · 1 running · 1 finished'));
+    check('the header and the sidebar count the agents at work', (await status()).includes('1 agent working') && (await until(async () => (await page.locator('.s-row.selected').innerText()).includes('1 agent working'))));
     check('an agent shows what it is doing now', (await strip.innerText()).includes('Running npm test -- retry'));
     await page.screenshot({ path: join(shots, '9-agents.png') });
     await page.emulateMedia({ colorScheme: 'dark' });
@@ -267,6 +268,20 @@ try {
     await strip.locator('.agent-tab', { hasText: 'Retry logic' }).click();
     await page.getByRole('button', { name: 'Stop this agent' }).click();
     check('stopping an agent stops it', await until(async () => (await strip.locator('.agent-tab', { hasText: 'Retry logic' }).innerText()).includes('Stopped'), 15000));
+    await strip.locator('.agent-tab', { hasText: 'Main' }).click();
+
+    // An agent asks to run something: the card says which agent, in the chat and in its own view.
+    await composer.fill('fan-out needs-approval');
+    await composer.press('Enter');
+    check('an approval names the agent that asks', await until(async () => (await page.locator('.approval').innerText()).includes('Dead letters wants to run a command')));
+    check('…and shows its command', (await page.locator('.approval .cmd').innerText()).includes('touch dead-letters.sql'));
+    check('its row needs you', await until(async () => (await strip.locator('.agent-tab', { hasText: 'Dead letters' }).innerText()).includes('Needs you')));
+    check('the header says an agent needs you', (await status()).includes('1 agent needs you'));
+    check('so does the sidebar', await until(async () => (await page.locator('.s-row.selected .needs-label').innerText()) === '1 agent needs you'));
+    await page.screenshot({ path: join(shots, '9c-agent-approval.png') });
+    await strip.locator('.agent-tab', { hasText: 'Dead letters' }).click();
+    await page.locator('.approval .btn').first().click();
+    check('allowing it from the agent’s view clears it', await until(async () => (await page.locator('.approval').count()) === 0 && (await strip.locator('.agent-tab', { hasText: 'Dead letters' }).innerText()).includes('Finished')));
     await strip.locator('.agent-tab', { hasText: 'Main' }).click();
     await page.locator('.seg button', { hasText: 'Terminal' }).click();
     check('the strip is hidden in the terminal view', (await strip.count()) === 0);

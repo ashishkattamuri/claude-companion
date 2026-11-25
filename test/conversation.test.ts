@@ -235,6 +235,7 @@ describe('detectPrompt', () => {
       kind: 'permission',
       question: 'Do you want to proceed?',
       header: 'Bash command',
+      agent: null,
       options: [
         { key: '1', label: 'Yes', selected: true },
         { key: '2', label: 'Yes, and allow access to /tmp and mkdir -p /tmp/companion-probe-dir commands', selected: false },

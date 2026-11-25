@@ -285,7 +285,7 @@ function runDaemon([sessionId, ...args]) {
     draw();
     status('busy');
     await sleep(150);
-    if (prompt.includes('needs-approval')) {
+    if (prompt.includes('needs-approval') && !prompt.includes('fan-out')) {
       pending = `toolu_${randomUUID().slice(0, 8)}`;
       record({ type: 'assistant', message: { role: 'assistant', model: 'claude-fake-1', content: [{ type: 'tool_use', id: pending, name: 'Bash', input: { command: 'touch approved.txt', description: 'Create a marker file' } }] } });
       if (agents.length) clear();
@@ -296,7 +296,7 @@ function runDaemon([sessionId, ...args]) {
       return;
     }
     if (prompt.includes('make-edits')) return makeEdits();
-    if (prompt.includes('fan-out')) return fanOut();
+    if (prompt.includes('fan-out')) return fanOut(prompt.includes('needs-approval'));
     reply(`echo: ${prompt}`);
   }
   // Edits a file the project already has, writes a new one and edits it again, like Claude Code.
@@ -389,7 +389,16 @@ function runDaemon([sessionId, ...args]) {
     record({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: agent.toolUseId, content: 'Async agent launched successfully.' }] }, toolUseResult: { isAsync: true, status: 'async_launched', agentId: agent.id } });
     return agent;
   }
-  function fanOut() {
+  function fanOut(approval) {
+    if (approval) {
+      const agent = startAgent('Dead letters', 'Add a dead-letter table.', 'touch dead-letters.sql');
+      pending = `t-${agent.id}`;
+      asking = agent;
+      clear();
+      out("────────────────────\n Bash command · from the general-purpose agent      1 of 1\n\n touch dead-letters.sql\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again\n   3. No\n\n Esc to cancel\n");
+      setTimeout(() => status('waiting', 'permission prompt'), 300);
+      return;
+    }
     startAgent('Retry logic', 'Add exponential backoff to the webhook sender.', 'npm test -- retry');
     const docs = startAgent('Check docs', 'Read the provider docs on retries.', 'cat docs/webhooks.md');
     setTimeout(() => {
@@ -422,9 +431,19 @@ function runDaemon([sessionId, ...args]) {
     draw();
     status('idle');
   }
+  let asking = null;
   function answer(key) {
     const toolId = pending;
     pending = null;
+    if (asking) {
+      const agent = asking;
+      asking = null;
+      agentRecord(agent, { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolId, content: '' }] } });
+      agent.over = Date.now();
+      agentMeta(agent, { finished: true });
+      draw();
+      return reply('Dead letters reported back.');
+    }
     out('\x1b[2J\x1b[H'); // the real CLI redraws over the dialog
     if (key === '3') {
       record({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolId, content: 'User rejected', is_error: true }] } });

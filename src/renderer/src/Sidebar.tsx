@@ -1,5 +1,6 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import type { SessionListItem } from '../../shared/api';
+import { agentsLabel } from './agents';
 import { isStale, shortPath, timeAgo } from './format';
 
 export type Page = 'today' | 'connectors';
@@ -309,7 +310,7 @@ function Group({
                   </svg>
                 </span>
               )}
-              {s.status === 'waiting' && <span className="needs-label">needs you</span>}
+              {s.status === 'waiting' ? <span className="needs-label">{s.agents?.needsYou ? agentsLabel(s.agents) : 'needs you'}</span> : agentsLabel(s.agents) && <span className="where">{agentsLabel(s.agents)}</span>}
               {s.transcriptGone && <span className="where">archived</span>}
               {s.hidden && <span className="where">hidden</span>}
               {s.auditing ? (
@@ -387,7 +388,7 @@ function folderOptions(items: SessionListItem[], picked: string) {
 }
 
 export const dotClass = (s: SessionListItem) =>
-  s.status === 'waiting' ? 'needs' : s.status === 'busy' ? 'working' : s.background ? 'open' : s.live ? 'external' : 'idle';
+  s.status === 'waiting' ? 'needs' : s.status === 'busy' || s.agents?.working ? 'working' : s.background ? 'open' : s.live ? 'external' : 'idle';
 
 export const dotTitle = (s: SessionListItem) =>
   s.status === 'waiting'

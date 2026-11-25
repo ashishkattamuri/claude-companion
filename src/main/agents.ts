@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { ConversationParser, type ConversationItem } from '../adapter/conversation.js';
 import type { AgentInfo, AgentStatus } from '../shared/api.js';
 import { describeTool } from '../shared/tools.js';
+import type { PendingCall } from './agent-panel.js';
 import { FileTail } from './transcript.js';
 
 /** Claude Code keeps an agent in its panel, where it can be messaged, for about this long after it stops. */
@@ -92,7 +93,7 @@ export class AgentTracker {
   }
 
   /** Calls the agents made that have no result yet. */
-  pending(): { id: string; type: string; name: string; input: Record<string, unknown> }[] {
+  pending(): PendingCall[] {
     return [...this.agents.values()].flatMap((a) =>
       (a.parser?.all() ?? []).flatMap((i) => (i.kind === 'tool' && !i.result ? [{ id: a.id, type: typeOf(a), name: i.name, input: i.input }] : [])),
     );

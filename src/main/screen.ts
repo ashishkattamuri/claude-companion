@@ -93,9 +93,10 @@ export function detectPrompt(lines: string[]): ScreenPrompt | null {
   let q = start - 1;
   while (q >= 0 && !lines[q]!.trim()) q--;
   const question = q >= 0 ? lines[q]!.trim() : '';
-  const header = findHeader(lines, q);
+  const { header, agentType } = findHeader(lines, q);
+  const agent = agentType ? { type: agentType, id: null, name: null, tool: null } : null;
   const kind = /proceed\?/i.test(question) ? 'permission' : 'choice';
-  return { kind, question, options, header };
+  return { kind, question, options, header, agent };
 }
 
 /**
@@ -109,12 +110,15 @@ export function menuPrompt(lines: string[]): ScreenPrompt {
   return { kind: 'menu', lines: out.slice(-40) };
 }
 
-/** The dialog title Claude Code draws above a permission prompt, e.g. "Bash command". */
-function findHeader(lines: string[], from: number): string | null {
-  for (let i = from - 1; i >= Math.max(0, from - 14); i--) {
-    const l = lines[i]!.trim();
-    if (/^(Bash command|Edit file|Create file|Write file|Read file|Fetch|Web search|Tool use|Use skill|.* tool)$/i.test(l)) return l;
-    if (/^─{10,}/.test(l)) break;
+/**
+ * The dialog title Claude Code draws above a permission prompt, e.g. "Bash command", and the type of
+ * agent asking when it isn't main: "Bash command · from the general-purpose agent        1 of 2".
+ */
+function findHeader(lines: string[], from: number): { header: string | null; agentType: string | null } {
+  for (let i = from - 1; i >= Math.max(0, from - 60); i--) {
+    const m = lines[i]!.trim().match(/^(Bash command|Edit file|Create file|Write file|Read file|Fetch|Web search|Tool use|Use skill|.* tool)(?: · from the (.+?) agent)?(?:\s+\d+ of \d+)?$/i);
+    if (m) return { header: m[1]!, agentType: m[2] ?? null };
+    if (/^─{10,}/.test(lines[i]!.trim())) break;
   }
-  return null;
+  return { header: null, agentType: null };
 }

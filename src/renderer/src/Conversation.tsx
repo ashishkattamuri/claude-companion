@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import type { AgentInfo, ConversationItem, ScreenPrompt, SessionState, SideChat } from '../../shared/api';
 import type { SideAnchor } from './SidePanel';
 import { AgentCard } from './AgentCard';
+import { asker } from './agents';
 import { CompactionMarker } from './CompactionMarker';
 import { describeTool, summarizeSteps, toTurns, type Turn } from './turns';
 
@@ -471,12 +472,14 @@ function PromptCard({ prompt, pendingTool, cwd, onAnswer }: { prompt: Exclude<Sc
       </div>
     );
   }
+  // An agent's dialog is about the agent's call, never about main's.
+  if (prompt.agent) pendingTool = prompt.agent.tool && { kind: 'tool', id: 'prompt', ts: '', toolUseId: '', result: null, ...prompt.agent.tool };
   const d = pendingTool ? describeTool(pendingTool, cwd) : null;
   const command = pendingTool?.name === 'Bash' ? String(pendingTool.input.command ?? '') : null;
   return (
     <div className="approval">
       <header>
-        <b>{prompt.kind === 'permission' ? `Claude wants to ${pendingTool ? verbFor(pendingTool.name) : 'continue'}` : prompt.question}</b>
+        <b>{prompt.kind === 'permission' || prompt.agent ? `${asker(prompt.agent)} wants to ${pendingTool ? verbFor(pendingTool.name) : 'continue'}` : prompt.question}</b>
         {prompt.header && <span className="muted">{prompt.header}</span>}
       </header>
       {command && <pre className="cmd">$ {command}</pre>}

@@ -77,8 +77,8 @@ export class AgentControl {
       message.since = this.d.counts();
       const r = await this.driver.send(this.target(agent!), text);
       this.leftOn(r);
-      if (r.ok) message.status = 'queued';
-      else this.sent = this.sent.filter((m) => m !== message);
+      if (!r.ok) this.sent = this.sent.filter((m) => m !== message);
+      else if (message.status === 'opening') message.status = 'queued';
       this.d.changed();
       return r.ok ? { ok: true, value: message.id } : { ok: false, error: r.error };
     });
@@ -101,7 +101,8 @@ export class AgentControl {
   check(): void {
     let changed = false;
     for (const m of this.sent) {
-      if (m.status !== 'queued' && m.status !== 'failed') continue;
+      // Not typed yet, or done with.
+      if (m.status === 'delivered' || !m.since.size) continue;
       if (this.found(m, m.agentId)) {
         Object.assign(m, { status: 'delivered', error: null });
         // The same text again is a later record.

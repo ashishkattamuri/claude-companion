@@ -54,6 +54,14 @@ export interface AuditState {
   newSteps: number;
 }
 
+/** The agent behind a dialog. Claude Code only names its type; which one it is comes from matching its calls. */
+export interface PromptAgent {
+  type: string;
+  id: string | null;
+  name: string | null;
+  tool: { name: string; input: Record<string, unknown> } | null;
+}
+
 /** A dialog Claude Code is showing in the terminal, offered in the UI as well. */
 export type ScreenPrompt =
   | { kind: 'trust'; question: string; options: []; yesSelected: boolean }
@@ -61,6 +69,8 @@ export type ScreenPrompt =
       kind: 'permission' | 'choice';
       question: string;
       header: string | null;
+      /** Asked by one of the session's agents; null when main is asking. */
+      agent: PromptAgent | null;
       options: { key: string; label: string; selected: boolean }[];
     }
   /** Any other dialog or menu (e.g. /plugin): shown as drawn, answered with arrow keys, Enter and Esc. */
@@ -122,6 +132,8 @@ export interface SessionListItem extends SessionRow {
   /** The latest audit: the share of the session's cost it found wasted. */
   audit: { share: number; reviewed: boolean } | null;
   auditing: boolean;
+  /** Its agents at work, and those waiting for you; null when it has none running. */
+  agents: { working: number; needsYou: number } | null;
 }
 
 /** A message sent from Companion to an agent. */

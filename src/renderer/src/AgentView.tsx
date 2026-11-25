@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { AgentInfo, SessionState } from '../../shared/api';
 import { api } from './api';
 import { Conversation, type PendingMessage } from './Conversation';
@@ -23,8 +23,9 @@ export function AgentView({
 }) {
   const items = useAgent(state.sessionId, agent.id);
   const parent = agent.parentId ? (state.agents.find((a) => a.id === agent.parentId)?.name ?? 'its parent') : 'main';
-  // Shown like a session of its own: it is busy while it works, and main's dialogs stay with main.
-  const own: SessionState = { ...state, status: agent.status === 'running' ? 'busy' : 'idle', prompt: null, queued: [] };
+  // Shown like a session of its own: it is busy while it works, and only its own dialogs show here.
+  const asking = agent.status === 'needs';
+  const own: SessionState = { ...state, status: asking ? 'waiting' : agent.status === 'running' ? 'busy' : 'idle', prompt: asking ? state.prompt : null, queued: [] };
   const mine = state.agentMessages.filter((m) => m.agentId === agent.id);
   const pending: PendingMessage[] = mine.flatMap((m) =>
     m.status === 'delivered' ? [] : [{ id: m.id, text: m.text, note: m.status === 'failed' ? m.error! : PROGRESS[m.status], failed: m.status === 'failed' }],
@@ -53,15 +54,16 @@ function AgentComposer({ state, agent, parent, onAgent, onShowTerminal }: { stat
   const [sending, setSending] = useState(false);
   const readOnly = agent.readOnly;
   const why = error ?? state.blocked;
-  useEffect(() => setError(null), [text]);
 
   const send = async () => {
     if (!text.trim() || sending || readOnly) return;
     setSending(true);
+    setText('');
     const r = await api.sendToAgent(state.sessionId, agent.id, text);
     setSending(false);
-    if (r.ok) setText('');
-    else setError(r.error);
+    if (r.ok) return;
+    setText(text);
+    setError(r.error);
   };
   const stop = async () => {
     const r = await api.stopAgent(state.sessionId, agent.id);
@@ -93,7 +95,10 @@ function AgentComposer({ state, agent, parent, onAgent, onShowTerminal }: { stat
           readOnly={sending}
           placeholder={readOnly ?? `Message ${agent.name}…`}
           aria-label={`Message ${agent.name}`}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setError(null);
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();

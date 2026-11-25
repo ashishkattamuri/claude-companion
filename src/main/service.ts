@@ -1,3 +1,4 @@
+import { agentSummary } from './agents.js';
 import { execFile, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
@@ -218,7 +219,22 @@ export class CompanionService {
   private listItem(row: SessionRow, live: LiveSession | null): SessionListItem {
     const ch = this.channels.get(row.id);
     const status = ch?.alive ? ch.state.status : live ? (live.status === 'busy' ? 'busy' : live.status === 'waiting' ? 'waiting' : 'idle') : null;
-    return { ...row, live, background: live?.kind === 'bg', attached: !!ch?.attached, status, parentId: null, hidden: false, audit: null, auditing: false };
+    return { ...row, live, background: live?.kind === 'bg', attached: !!ch?.attached, status, parentId: null, hidden: false, audit: null, auditing: false, agents: this.agentCounts(row.id, live) };
+  }
+
+  /** A live session's agents at work: from its channel when it is open here, else from their files. */
+  private agentCounts(sessionId: string, live: LiveSession | null): { working: number; needsYou: number } | null {
+    const ch = this.channels.get(sessionId);
+    let working = 0;
+    let needsYou = 0;
+    if (ch && ch.state.mode !== 'history') {
+      working = ch.state.agents.filter((a) => a.status === 'running').length;
+      needsYou = ch.state.agents.filter((a) => a.status === 'needs').length;
+    } else if (live) {
+      const path = this.transcriptOf(sessionId);
+      working = (path && agentSummary(path, true, live.startedAt)?.working) || 0;
+    }
+    return working || needsYou ? { working, needsYou } : null;
   }
 
   private idSet(sql: string, ...params: unknown[]): Set<string> {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ConversationParser } from '../src/adapter/conversation.js';
-import { agentCounts, cardAgents, elapsed, stripAgents } from '../src/renderer/src/agents.js';
+import { agentCounts, agentsLabel, asker, cardAgents, elapsed, stripAgents } from '../src/renderer/src/agents.js';
 import { summarizeSteps, toTurns } from '../src/renderer/src/turns.js';
 import type { AgentInfo, AgentStatus } from '../src/shared/api.js';
 
@@ -77,5 +77,26 @@ describe('agents in a turn', () => {
     const tools = items(call('a', 'Agent', { description: 'Retry logic' }), call('gone', 'Agent', { description: 'Old work', subagent_type: 'Explore' })).filter((i) => i.kind === 'tool');
     expect(cardAgents(tools, [agent('a', 'running')], true)).toMatchObject([{ agent: { id: 'a' }, opens: true }, { agent: { name: 'Old work', type: 'Explore', status: 'running' }, opens: false }]);
     expect(cardAgents(tools, [], false)).toMatchObject([{ agent: { name: 'Retry logic', status: 'ended' } }, { agent: { status: 'ended' } }]);
+  });
+});
+
+describe('agentsLabel', () => {
+  it('puts what needs you first', () => {
+    expect(agentsLabel({ working: 3, needsYou: 1 })).toBe('1 agent needs you');
+    expect(agentsLabel({ working: 3, needsYou: 2 })).toBe('2 agents need you');
+    expect(agentsLabel({ working: 3, needsYou: 0 })).toBe('3 agents working');
+    expect(agentsLabel({ working: 1, needsYou: 0 })).toBe('1 agent working');
+    expect(agentsLabel({ working: 0, needsYou: 0 })).toBeNull();
+    expect(agentsLabel(null)).toBeNull();
+  });
+});
+
+describe('asker', () => {
+  const agent = { type: 'general-purpose', id: 'a', name: 'Retry logic', tool: { name: 'Bash', input: {} } };
+  it('names who is asking', () => {
+    expect(asker(null)).toBe('Claude');
+    expect(asker(agent)).toBe('Retry logic');
+    expect(asker({ ...agent, id: null, name: null, tool: null })).toBe('A general-purpose agent');
+    expect(asker({ ...agent, type: 'Explore', id: null, name: null, tool: null })).toBe('An Explore agent');
   });
 });
