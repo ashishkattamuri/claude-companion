@@ -28,6 +28,7 @@
     "test:live": "ELECTRON_RUN_AS_NODE=1 electron test/e2e/live.mjs",
     "test:live-branch": "ELECTRON_RUN_AS_NODE=1 electron test/e2e/live-branch.mjs",
     "test:live-side": "node test/e2e/live-side.mjs",
+    "test:live-agents": "ELECTRON_RUN_AS_NODE=1 electron test/e2e/live-agents.mjs",
     "test:live-context": "node test/e2e/live-context.mjs"
   },
   "dependencies": {

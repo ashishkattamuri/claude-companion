@@ -113,7 +113,7 @@ function AgentComposer({ state, agent, parent, onAgent, onShowTerminal }: { stat
             </button>
           )}
           <span className="spacer" />
-          {!readOnly && (agent.status === 'running' || agent.status === 'waiting') && (
+          {!readOnly && agent.status === 'running' && (
             <button className="stop" onClick={() => void stop()} title="Stops this agent only">
               Stop this agent
             </button>

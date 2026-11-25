@@ -30,6 +30,8 @@ export interface Panel {
 const RULE = /^─{2,}/;
 const PLAIN_RULE = /^─{10,}\s*$/;
 const ROW = /^([❯ ])\s+([⏺◯])\s+(.*)$/;
+/** A row's time and tokens; in a narrow terminal only a space sets them apart. */
+const TALLY = /\s+(?:stopped · )?(?:\d+[hm] )*\d+s · ↓.*$/;
 const MAIN = /^main(\s+↑ \d+ more)?\s*$/;
 /** A long draft is drawn over several lines. */
 const MAX_INPUT_LINES = 12;
@@ -50,7 +52,7 @@ export function readPanel(rows: { text: string; dim: boolean }[]): Panel | null 
       rows: below.flatMap((l) => {
         const m = l.match(ROW);
         if (!m) return [];
-        return [{ label: m[3]!.trim().split(/\s{3,}/)[0]!, main: MAIN.test(m[3]!), open: m[2] === '⏺', selected: m[1] === '❯' }];
+        return [{ label: m[3]!.trim().split(/\s{3,}/)[0]!.replace(TALLY, ''), main: MAIN.test(m[3]!), open: m[2] === '⏺', selected: m[1] === '❯' }];
       }),
       more: { up: below.some((l) => /↑ \d+ more/.test(l)), down: below.some((l) => /^\s*↓ \d+ more/.test(l)) },
       body: rows

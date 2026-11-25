@@ -73,12 +73,13 @@ export class AgentDriver {
 
   async stop(target: Target): Promise<DriveResult> {
     return this.with(target, async () => {
-      await this.read();
+      if (unsentText(await this.read())) throw new Refused("There's unsent text in the terminal.");
       await this.open(target);
-      if (!(await this.select((r) => r.open))) throw new Refused("Couldn't reach this agent in the terminal.");
+      // Esc stops the conversation on screen, unless it would only leave the list.
+      await this.leaveList();
       const p = this.look();
-      if (!this.isOpen(p, target) || !p.rows.some((r) => r.open && r.selected && !r.main)) throw new Refused(SWITCHED);
-      this.t.write('x');
+      if (!this.isOpen(p, target) || unsentText(p) || p.rows.some((r) => r.selected)) throw new Refused('The terminal changed before this agent was stopped, so it was not.');
+      this.t.write('\x1b');
       await this.t.wait(this.stepMs);
     });
   }
@@ -142,7 +143,7 @@ export class AgentDriver {
   private async walk(plausible: (label: string) => boolean, right: (p: Panel) => boolean): Promise<boolean> {
     if (!(await this.select((r) => r.main))) throw new Refused("Couldn't reach this agent in the terminal.");
     for (;;) {
-      if (!(await this.press(DOWN, IGNORED))) return false; // the end of the list
+      if (atEnd(this.look()) || !(await this.press(DOWN, IGNORED))) return false;
       const row = this.look().rows.find((r) => r.selected);
       if (!row || row.main || !plausible(row.label)) continue;
       if (!row.open) await this.press('\r', 1);
@@ -150,7 +151,7 @@ export class AgentDriver {
     }
   }
 
-  /** Shows main (null) or the agent with this title, and gives the keys back to the input. */
+  /** Shows main (null) or the agent with this title, with the keys going to the input. */
   private async show(title: string | null): Promise<void> {
     if (openAgentTitle(this.look()) !== title) {
       if (title !== null) await this.walk(() => true, (p) => openAgentTitle(p) === title);
@@ -160,11 +161,18 @@ export class AgentDriver {
         if (openAgentTitle(this.look()) !== null) throw new Refused("Couldn't get the terminal back to main.");
       }
     }
+    await this.leaveList();
+  }
+
+  /** Gives the keys back to the input. */
+  private async leaveList(): Promise<void> {
     // Up from the top of the list returns to the input; from the input it would recall a message.
     for (;;) {
       const p = this.look();
       if (!p.rows.some((r) => r.selected)) return;
-      if (!(await this.press(UP, 1))) return;
+      const out = p.rows[0]!.selected;
+      if (out) this.t.write(UP);
+      if (out ? !(await this.settle((q) => !q.rows.some((r) => r.selected))) : !(await this.press(UP, 1))) return;
     }
   }
 
@@ -239,7 +247,16 @@ export class AgentDriver {
   }
 }
 
+/** Rows can change what they say at any time, so the end is told by place, not by nothing moving. */
+function atEnd(p: Panel): boolean {
+  return !p.more.down && !!p.rows.at(-1)?.selected;
+}
+
 const squeeze = (s: string) => s.replace(/[\s`]+/g, '');
 /** The start of a task as it can be recognised on screen, where it is wrapped and loses its backticks. */
 const taskKey = (task: string) => squeeze(task).slice(0, TASK_CHARS);
-const signature = (p: Panel) => JSON.stringify([p.title, p.input, p.rows.map((r) => [r.open, r.selected, r.selected && r.label]), p.more]);
+/**
+ * What a key can change. Rows change what they say by themselves, so their text counts only where a
+ * key may scroll them past a selection that stays in place.
+ */
+const signature = (p: Panel) => JSON.stringify([p.title, p.input, p.rows.map((r) => [r.open, r.selected]), p.more, (p.more.up || p.more.down) && p.rows.map((r) => r.label)]);

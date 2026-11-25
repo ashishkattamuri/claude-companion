@@ -75,7 +75,8 @@ export function liveSandbox(name) {
     // later: keep sweeping until nothing has reappeared for 5 seconds (at most 30).
     for (let quiet = 0, i = 0; !ownConfig && quiet < 5 && i < 30; i++) {
       const found = ours();
-      for (const d of found) rmSync(join(realProjects, d), { recursive: true, force: true });
+      // An agent may still be writing into the folder as it goes: try again next time round.
+      for (const d of found) try { rmSync(join(realProjects, d), { recursive: true, force: true }); } catch {}
       quiet = found.length ? 0 : quiet + 1;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
     }

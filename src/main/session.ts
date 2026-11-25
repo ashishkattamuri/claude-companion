@@ -18,6 +18,10 @@ const IDLE_AGENTS_MS = 1000;
 const PASTE_MS = 80;
 /** How long to wait before trying again to get a terminal back to main. */
 const RETRY_MS = 5000;
+/** A dialog unreadable for this long is taken to be drawn for another terminal's size. */
+const UNREADABLE_MS = 800;
+/** Long enough for Claude Code to redraw at a new size. */
+const REDRAW_MS = 400;
 /** Enough scrollback to repaint the terminal view, without keeping a long session's whole output. */
 const REPLAY_LIMIT = 512 * 1024;
 const COLS = 120;
@@ -75,6 +79,7 @@ export class SessionChannel extends EventEmitter {
   /** The terminal pane's own size, and whether a readable one stands in for it. */
   private paneSize = { cols: COLS, rows: ROWS };
   private fitted = false;
+  private unreadable = { since: null as number | null, asked: false };
   private att: Attachment | null = null;
   private bg: BackgroundEntry | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -360,6 +365,11 @@ export class SessionChannel extends EventEmitter {
       prompt = null;
     }
 
+    if (this.attached && redrawDue(this.unreadable, prompt?.kind === 'menu', Date.now()) && !this.control.busy) {
+      this.fit();
+      setTimeout(() => this.restoreSize(), REDRAW_MS);
+    }
+
     // Claude Code only says what type of agent is asking; its transcript may say which a moment later.
     if (this.attached && prompt && (prompt.kind === 'permission' || prompt.kind === 'choice') && prompt.agent && !prompt.agent.id) {
       const call = matchApproval(this.att!.screen.lines(), prompt.agent.type, this.agents.pending());
@@ -444,6 +454,23 @@ export class SessionChannel extends EventEmitter {
     if (statusChanged) this.emit('status');
     if (turnEnded) this.emit('turnEnded');
   }
+}
+
+/**
+ * Claude Code draws for whichever attached terminal was resized last; in a smaller one a dialog comes
+ * out garbled. Says when to have it drawn for us instead: once per dialog, in case it is a menu we
+ * simply don't know.
+ */
+export function redrawDue(w: { since: number | null; asked: boolean }, unreadable: boolean, now: number): boolean {
+  if (!unreadable) {
+    w.since = null;
+    w.asked = false;
+    return false;
+  }
+  w.since ??= now;
+  if (w.asked || now - w.since < UNREADABLE_MS) return false;
+  w.asked = true;
+  return true;
 }
 
 function readStatus(claudeDir: string, pid: number): string | null {

@@ -9,7 +9,8 @@ export interface FakeAgent {
   label?: string;
 }
 
-/** Claude Code's panel as observed: arrow keys, Enter and x act on what is selected; everything else is typed. */
+/** Claude Code's panel as observed: arrow keys and Enter act on what is selected, x on a
+ * selected agent that isn't open, Esc on what is open; everything else is typed. */
 export class FakePanel implements Terminal {
   open = MAIN;
   selected: number | null = null;
@@ -34,6 +35,9 @@ export class FakePanel implements Terminal {
   sent: [string, string][] = [];
   stopped: string[] = [];
   keys: string[] = [];
+  /** Rows say something new every time they are drawn. */
+  ticking = false;
+  private draws = 0;
   before: (data: string, p: FakePanel) => void = () => {};
   private drawn: Panel | null = null;
   private stale = 0;
@@ -45,7 +49,8 @@ export class FakePanel implements Terminal {
     if (!this.readable || this.redrawing-- > 0) return null;
     if (this.stale > 0 && this.drawn) {
       this.stale--;
-      return this.drawn;
+      if (!this.ticking) return this.drawn;
+      return { ...this.drawn, rows: this.drawn.rows.map((r) => (r.main ? r : { ...r, label: `${r.label} ${this.draws++}` })) };
     }
     return (this.drawn = this.draw());
   }
@@ -58,7 +63,7 @@ export class FakePanel implements Terminal {
       hint: !this.input && this.hint,
       rows: this.cramped ? [] : [
         { label: 'main', main: true, open: this.open === MAIN, selected: this.selected === MAIN },
-        ...shown.map(({ a, i }) => ({ label: `general-purpose  ${a.label ?? a.name}`, main: false, open: this.open === i, selected: this.selected === i })),
+        ...shown.map(({ a, i }) => ({ label: `general-purpose  ${a.label ?? a.name}${this.ticking ? ` ${this.draws++}` : ''}`, main: false, open: this.open === i, selected: this.selected === i })),
       ],
       more: { up: top > 0, down: top + 5 < this.agents.length },
       body: this.open === MAIN ? 'main chat' : `› From main\n❯ ${this.agents[this.open]!.task.replace(/(.{30})/g, '$1\n  ').replace(/`/g, '')}`,
@@ -85,7 +90,11 @@ export class FakePanel implements Terminal {
         this.sent.push([this.open === MAIN ? 'main' : this.agents[this.open]!.task, this.input]);
         this.input = '';
       }
-    } else if (data === 'x' && this.selected !== null && this.selected !== MAIN) this.stopped.push(this.agents[this.selected]!.task);
+    } else if (data === '\x1b') {
+      // From the list it only leaves the list; otherwise it stops the conversation on screen.
+      if (this.selected !== null) this.selected = null;
+      else this.stopped.push(this.open === MAIN ? 'main' : this.agents[this.open]!.task);
+    } else if (data === 'x' && this.selected !== null && this.selected !== MAIN && this.selected !== this.open) this.stopped.push(this.agents[this.selected]!.task);
     else this.input += data;
   }
 }

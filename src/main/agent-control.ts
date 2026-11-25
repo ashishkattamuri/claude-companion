@@ -88,7 +88,7 @@ export class AgentControl {
     const agent = this.d.agents().find((a) => a.id === agentId);
     if (!agent) return Promise.resolve({ ok: false, error: 'This agent is gone.' });
     if (agent.readOnly) return Promise.resolve({ ok: false, error: agent.readOnly });
-    if (agent.status !== 'running' && agent.status !== 'waiting') return Promise.resolve({ ok: false, error: "This agent isn't working." });
+    if (agent.status !== 'running') return Promise.resolve({ ok: false, error: "This agent isn't working." });
     return this.exclusive(async () => {
       await this.ready();
       const r = await this.driver.stop(this.target(agent));

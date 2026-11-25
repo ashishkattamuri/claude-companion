@@ -46,6 +46,23 @@ describe('AgentDriver.send', () => {
     expect(p.sent).toEqual([['C', 'hi']]);
   });
 
+  it('is not fooled by rows that keep changing', async () => {
+    const p = new FakePanel([{ name: 'Alpha', task: 'A', label: 'Running step' }, { name: 'Beta', task: 'B', label: 'Running step' }]);
+    p.ticking = true;
+    expect(await driver(p).send(target(p, 1), 'hi')).toEqual(DONE);
+    expect(p.sent).toEqual([['B', 'hi']]);
+    expect(await driver(p).stop(target(p, 0))).toEqual(DONE);
+    expect(p.stopped).toEqual(['A']);
+  });
+
+  it('presses nothing twice when rows change before a key has shown', async () => {
+    const p = new FakePanel(named('Job 1', 'Job 2', 'Job 3', 'Job 4'));
+    Object.assign(p, { ticking: true, lag: 2 });
+    expect(await driver(p).send(target(p, 2), 'hi')).toEqual(DONE);
+    expect(p.sent).toEqual([['Job 3 task', 'hi']]);
+    expect([p.open, p.selected, p.input]).toEqual([MAIN, null, '']);
+  });
+
   it('puts back the agent that was open before', async () => {
     const p = new FakePanel(named('Alpha', 'Beta'));
     p.open = 0;
@@ -168,7 +185,7 @@ describe('AgentDriver.stop', () => {
     const p = new FakePanel(named('Alpha', 'Beta', 'Gamma'));
     expect(await driver(p).stop(target(p, 1))).toEqual(DONE);
     expect(p.stopped).toEqual(['Beta task']);
-    expect(p.keys.filter((k) => k === 'x')).toHaveLength(1);
+    expect(p.keys.filter((k) => k === '\x1b')).toHaveLength(1);
     expect([p.open, p.selected, p.input]).toEqual([MAIN, null, '']);
   });
 
@@ -179,11 +196,21 @@ describe('AgentDriver.stop', () => {
     expect([p.stopped, p.open, p.input]).toEqual([['Beta task'], 1, '']);
   });
 
-  it('keeps unsent text in the terminal', async () => {
+  it('refuses with unsent text in the terminal, touching nothing', async () => {
     const p = new FakePanel(named('Alpha'));
     p.input = 'half a thought';
-    expect(await driver(p).stop(target(p, 0))).toEqual(DONE);
-    expect([p.stopped, p.input]).toEqual([['Alpha task'], 'half a thought']);
+    expect(await driver(p).stop(target(p, 0))).toEqual({ ok: false, error: "There's unsent text in the terminal.", leftOn: null });
+    expect([p.stopped, p.keys]).toEqual([[], []]);
+  });
+
+  it.each<[string, (p: FakePanel) => void]>([
+    ['another terminal switches the view', (p) => void (p.open = 0)],
+    ['another terminal goes back to main', (p) => void (p.open = MAIN)],
+  ])('stops nothing when, at the last moment, %s', async (_n, change) => {
+    const p = new FakePanel(named('Alpha', 'Beta'));
+    p.before = (d) => void (d === '\x1b[A' && p.open === 1 && change(p));
+    expect(await driver(p).stop(target(p, 1))).toMatchObject({ ok: false });
+    expect(p.stopped).toEqual([]);
   });
 });
 

@@ -22,6 +22,7 @@ npm run build                 # the tests launch the built app (out/) and CLI (d
 npm run test:live-branch      # branching, notes, new-chat tool, earlier-conversation search
 npm run test:live             # sessions, approvals, terminal, resume
 npm run test:live-side        # side chats: fork, cache, follow-ups
+npm run test:live-agents      # agents: strip, messages, stop, approvals, main guard
 ```
 
 Each takes a few minutes. Run them in the background with output to a file in the job's tmp

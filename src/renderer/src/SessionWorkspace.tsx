@@ -65,8 +65,8 @@ export function SessionWorkspace({
   };
   // While agents are active they are the news, unless main itself is asking something.
   const status = agentsStatus && state.mode !== 'mirror' && !(state.status === 'waiting' && !agentsNow.needsYou) ? { label: agentsStatus, tone: agentsNow.needsYou ? 'amber' : 'green' } : ownStatus;
-  const { working } = agentsNow;
-  const mainNow = state.status === 'waiting' && !agentsNow.needsYou ? 'Needs you' : working ? `Waiting on ${working} agent${working === 1 ? '' : 's'}` : ownStatus.label;
+  const active = agentsNow.working + agentsNow.needsYou;
+  const mainNow = state.status === 'waiting' && !agentsNow.needsYou ? 'Needs you' : active ? `Waiting on ${active} agent${active === 1 ? '' : 's'}` : ownStatus.label;
   const running = state.mode === 'attached' || state.mode === 'background';
   const runAudit = () =>
     void api.runAudit(sessionId).then((r) => {

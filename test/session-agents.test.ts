@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import type { ConversationItem } from '../src/shared/api.js';
+import { redrawDue } from '../src/main/session.js';
 import { SessionChannel } from '../src/main/session.js';
 
 let root: string;
@@ -56,4 +57,16 @@ it("reports an open agent's new items until it is closed", async () => {
   appendFileSync(join(agents, 'agent-a.jsonl'), rec('assistant', [{ type: 'text', text: 'More' }]));
   await sleep(1300);
   expect(got).toHaveLength(1);
+});
+
+it('asks for a readable dialog once, when one stays unreadable', () => {
+  const w = { since: null as number | null, asked: false };
+  expect(redrawDue(w, false, 0)).toBe(false);
+  expect(redrawDue(w, true, 1000)).toBe(false);
+  expect(redrawDue(w, true, 1400)).toBe(false);
+  expect(redrawDue(w, true, 1900)).toBe(true);
+  expect(redrawDue(w, true, 5000)).toBe(false);
+  expect(redrawDue(w, false, 6000)).toBe(false);
+  expect(redrawDue(w, true, 7000)).toBe(false);
+  expect(redrawDue(w, true, 8000)).toBe(true);
 });

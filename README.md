@@ -45,6 +45,8 @@ Companion treats context as something you manage: you can see it, keep it focuse
 
 **Side chats (threads).** Hover any message and click its reply arrow (**Ask on the side**) to ask about it in a thread beside the chat. Claude answers with the whole conversation in mind, but nothing you ask there is added to the chat, so it doesn't grow the chat's context or its cost on later turns. Answers come from a fork of the chat (`claude -p --resume <id> --fork-session`) on the same model, so the history is read from the prompt cache, and each answer shows its tokens and cost. Follow-ups continue the thread; deleting a thread deletes its fork.
 
+**Agents.** When a session fans out, a strip under its header shows main and every agent: what each is doing now, how long it has run, and which one needs you. Click one to read its conversation live, message it or stop it. Messages go through Claude Code's own agent panel, reach that agent and no other, and what you send to main stays in main.
+
 **Audit.** Run an audit on a session to find where its tokens went: files read again and again, facts rediscovered, approaches retried after they failed, full test suites run when one test would do, output nobody filtered, plan churn. Detectors run over a per-call token timeline, a second model confirms or rejects each finding, and every finding comes with its cost, its likely cause in your setup (CLAUDE.md, skills, settings) and a fix. Each finding links to the step it refers to, and the share of the cost that was wasted shows in the sidebar.
 
 ## Developer productivity
@@ -137,6 +139,7 @@ npm run test:e2e          # drives the built app with Playwright and a fake `cla
 npm run test:live         # the same against the real Claude Code CLI on Haiku (a few cents)
 npm run test:live-branch  # notes and branching against the real CLI
 npm run test:live-side    # side chats against the real CLI
+npm run test:live-agents  # agents against the real CLI
 ```
 
 ### Packaging and releases

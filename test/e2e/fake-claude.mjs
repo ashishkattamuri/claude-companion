@@ -365,8 +365,9 @@ function runDaemon([sessionId, ...args]) {
         line = '';
         if (text && open) agentRecord(open, { type: 'attachment', attachment: { type: 'queued_command', prompt: text, origin: { kind: 'human' }, isMeta: true } });
         else if (text) void handle(text);
-      } else if (key === '\x1b' && open) stopAgent(open);
-      else if (key === 'x' && sel !== null && sel !== 'main') stopAgent(sel);
+      } else if (key === '\x1b' && sel !== null) sel = null;
+      else if (key === '\x1b' && open) stopAgent(open);
+      else if (key === 'x' && sel !== null && sel !== 'main' && sel !== open) stopAgent(sel);
       else {
         sel = null;
         if (key === '\x7f') line = line.slice(0, -1);

@@ -254,7 +254,7 @@ describe('stopping an agent', () => {
     expect(panel.stopped).toEqual(['docs task']);
   });
   it('does nothing to one that is not at work', async () => {
-    agents[1] = info('b', 'Check docs', { status: 'finished' });
+    agents[1] = info('b', 'Check docs', { status: 'waiting' });
     expect(await control.stop('b')).toEqual({ ok: false, error: "This agent isn't working." });
     expect(panel.keys).toEqual([]);
   });

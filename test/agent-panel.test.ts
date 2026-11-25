@@ -24,7 +24,7 @@ describe('readPanel', () => {
     ['waiting', 'same-name-background-agents', null, ['*main', '>general-purpose  waiting on 1 shell · Same name · since 6:49 PM', 'general-purpose  waiting on 1 shell · Same name · since 6:49 PM']],
     ['one-left', 'parallel-background-sleep-agents', null, ['>*main', 'general-purpose  Running 100-second sleep loop']],
     ['no-agents', 'fix-login', null, []],
-    ['narrow', 'webhook-retry-background-agents', null, ['*main', 'general-purpose  Quick look at … 6s · ↓ 41.4k tokens', 'general-purpose  Slow']],
+    ['narrow', 'webhook-retry-background-agents', null, ['*main', 'general-purpose  Quick look at …', 'general-purpose  Slow']],
     ['tiny', 'webhook-retry-background-agents', null, []],
   ])('%s', (name, title, open, rows) => {
     const p = panel(name);
@@ -35,6 +35,17 @@ describe('readPanel', () => {
     const rule = '─'.repeat(38);
     const p = readPanel([{ text: `${rule} Alpha count ─`, dim: false }, { text: '❯ Message @general-purpose…', dim: true }, { text: rule, dim: false }])!;
     expect(openAgentTitle(p)).toBe('Alpha count');
+  });
+
+  it.each([
+    ['general-purpose  Running t… 1m 22s · ↓ 46.0k tokens', 'general-purpose  Running t…'],
+    ['general-purpose  Run t… stopped · 35s · ↓ 46.0k tokens', 'general-purpose  Run t…'],
+    ['general-purpose  Wait 30s then go', 'general-purpose  Wait 30s then go'],
+    ['general-purpose  Long one 1h 2m 3s · ↓ 1.2M tokens · 1 queued', 'general-purpose  Long one'],
+  ])('leaves the time and tokens out of a row: %s', (drawn, label) => {
+    const rule = '─'.repeat(30);
+    const p = readPanel([`${rule} t ─`, '❯ ', rule, '  ⏺ main', `❯ ◯ ${drawn}`].map((text) => ({ text, dim: false })))!;
+    expect(p.rows[1]!.label).toBe(label);
   });
 
   it('knows when the list goes on above or below', () => {
