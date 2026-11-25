@@ -27,6 +27,8 @@ export class FakePanel implements Terminal {
   restore = () => void this.restored++;
   readableOnceFit = false;
   ignoreDowns = 0;
+  /** Enters taken as part of the paste before them, as Claude Code does while it is starting up. */
+  swallowEnters = 0;
   /** Reads right after a key that find a half-drawn screen. */
   redraw = 0;
   private redrawing = 0;
@@ -86,8 +88,9 @@ export class FakePanel implements Terminal {
       else this.selected = this.selected === MAIN ? null : this.selected - 1;
     } else if (data === '\r') {
       if (this.selected !== null) this.open = this.selected;
+      else if (this.input && this.swallowEnters-- > 0) this.input += '\n';
       else if (this.input) {
-        this.sent.push([this.open === MAIN ? 'main' : this.agents[this.open]!.task, this.input]);
+        this.sent.push([this.open === MAIN ? 'main' : this.agents[this.open]!.task, this.input.trimEnd()]);
         this.input = '';
       }
     } else if (data === '\x1b') {

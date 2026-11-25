@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AgentDriver, type Target } from '../src/main/agent-driver.js';
+import { AgentDriver, submit, type Target } from '../src/main/agent-driver.js';
 import { FakePanel, MAIN, type FakeAgent } from './helpers/fake-panel.js';
 
 const named = (...names: string[]): FakeAgent[] => names.map((name) => ({ name, task: `${name} task` }));
@@ -18,6 +18,7 @@ describe('AgentDriver.send', () => {
     ['when the first Down is ignored', (p) => void (p.ignoreDowns = 1)],
     ['when keys show late', (p) => void (p.lag = 2)],
     ['when the screen is half drawn after each key', (p) => void (p.redraw = 2)],
+    ['when Enter is taken as part of the paste', (p) => void (p.swallowEnters = 1)],
     ['when a row is already selected', (p) => void (p.selected = 1)],
     ['over suggested text', (p) => void (p.hint = true)],
   ])('delivers to the named agent and returns to main: %s', async (_n, set) => {
@@ -26,6 +27,13 @@ describe('AgentDriver.send', () => {
     expect(await driver(p).send(target(p, 1), 'use jitter')).toEqual(DONE);
     expect(p.sent).toEqual([['Beta task', 'use jitter']]);
     expect([p.open, p.selected, p.input]).toEqual([MAIN, null, '']);
+  });
+
+  it('says so when Enter never submits it', async () => {
+    const p = new FakePanel(named('Alpha'));
+    p.swallowEnters = Infinity;
+    expect(await driver(p).send(target(p, 0), 'hi')).toMatchObject({ ok: false, error: "It was typed but not sent. It's still in the terminal's input." });
+    expect(p.sent).toEqual([]);
   });
 
   it('reaches an agent further down a long list', async () => {
@@ -239,5 +247,44 @@ describe('AgentDriver.toMain', () => {
     p.open = 0;
     p.ignoreDowns = Infinity;
     expect(await driver(p).toMain()).toMatchObject({ ok: false, leftOn: 'Alpha' });
+  });
+});
+
+describe('submit', () => {
+  it('submits once when Enter works', async () => {
+    const p = new FakePanel([]);
+    expect(await submit(p, 'one\ntwo')).toBe(true);
+    expect(p.sent).toEqual([['main', 'one\ntwo']]);
+    expect(p.keys).toEqual(['\x1b[200~one\ntwo\x1b[201~', '\r']);
+  });
+
+  it('presses Enter again when the first was taken as part of the paste', async () => {
+    const p = new FakePanel([]);
+    p.swallowEnters = 1;
+    expect(await submit(p, 'hello')).toBe(true);
+    expect(p.sent).toEqual([['main', 'hello']]);
+  });
+
+  it('presses Enter once on a screen it cannot read', async () => {
+    const p = new FakePanel([]);
+    p.readable = false;
+    expect(await submit(p, 'hello')).toBe(true);
+    expect(p.keys).toEqual(['\x1b[200~hello\x1b[201~', '\r']);
+  });
+
+  it('does not submit what someone else has typed since', async () => {
+    const p = new FakePanel([]);
+    p.before = (d) => void (d === '\r' && setTimeout(() => (p.input = 'their draft')));
+    p.wait = () => new Promise((r) => setTimeout(r, 1));
+    await submit(p, 'hello');
+    expect(p.keys.filter((k) => k === '\r')).toHaveLength(1);
+  });
+
+  it('stops when a dialog opens', async () => {
+    const p = new FakePanel([]);
+    p.swallowEnters = 1;
+    p.before = (d) => void (d === '\r' && (p.dialog = true));
+    await submit(p, 'hello');
+    expect(p.keys.filter((k) => k === '\r')).toHaveLength(1);
   });
 });

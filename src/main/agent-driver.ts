@@ -36,6 +36,43 @@ const SWITCHED = "The terminal changed before this was sent, so it wasn't.";
 
 class Refused extends Error {}
 
+/** Claude Code takes a moment to take in a paste; an Enter before that becomes part of it. */
+const PASTE_MS = 80;
+const ENTERS = 3;
+
+/** Types a message into the conversation on screen and submits it; false when it stays in the input. */
+export async function submit(t: Terminal, text: string): Promise<boolean> {
+  // Bracketed paste keeps multi-line messages in one prompt.
+  t.write(`\x1b[200~${text}\x1b[201~`);
+  await t.wait(PASTE_MS);
+  return enter(t, text, () => true);
+}
+
+/** Presses Enter until the message leaves the input, as long as it is our message that is there. */
+async function enter(t: Terminal, text: string, stillRight: () => boolean): Promise<boolean> {
+  for (let i = 0; i < ENTERS; i++) {
+    if (!stillRight()) return false;
+    t.write('\r');
+    let seen = false;
+    for (let j = 0; j < SETTLE; j++) {
+      await t.wait(PASTE_MS);
+      if (t.dialogOpen()) return true;
+      const p = t.read();
+      if (p && !holds(p, text)) return true;
+      seen ||= !!p;
+    }
+    // Nothing to go by on a screen that can't be read: it was typed as well as it can be.
+    if (!seen) return true;
+  }
+  return false;
+}
+
+/** The input still has this message, perhaps folded into "[Pasted text …]". */
+function holds(p: Panel, text: string): boolean {
+  if (!unsentText(p)) return false;
+  return p.input.startsWith('[Pasted') || squeeze(p.input).startsWith(squeeze(text).slice(0, 30));
+}
+
 /**
  * Talks to one agent through Claude Code's own panel: opens it, types, and puts the view back. The
  * view is shared by every attached terminal and can change under us, so each key is followed by a
@@ -66,8 +103,7 @@ export class AgentDriver {
       this.t.write(`\x1b[200~${text}\x1b[201~`);
       const typed = await this.settle((q) => unsentText(q) && !q.rows.some((r) => r.selected));
       if (!typed || !this.isOpen(this.look(), target)) throw new Refused("The terminal switched away before this was sent. It's still in the terminal's input.");
-      this.t.write('\r');
-      await this.settle((q) => !unsentText(q));
+      if (!(await enter(this.t, text, () => this.isOpen(this.look(), target)))) throw new Refused("It was typed but not sent. It's still in the terminal's input.");
     });
   }
 

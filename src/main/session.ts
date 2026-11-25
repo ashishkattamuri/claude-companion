@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import * as pty from 'node-pty';
 import { ConversationParser } from '../adapter/conversation.js';
 import type { AgentInfo, ConversationItem, SessionMode, SessionSnapshot, SessionState } from '../shared/api.js';
+import { submit, type Terminal } from './agent-driver.js';
 import { AgentControl } from './agent-control.js';
 import { matchApproval, readPanel } from './agent-panel.js';
 import { AgentTracker } from './agents.js';
@@ -14,8 +15,6 @@ import { TranscriptTail } from './transcript.js';
 const POLL_MS = 250;
 /** How often agents are read while none is working or being watched. */
 const IDLE_AGENTS_MS = 1000;
-/** Claude Code takes a moment to take in a paste before Enter submits it, and to clear its input after. */
-const PASTE_MS = 80;
 /** How long to wait before trying again to get a terminal back to main. */
 const RETRY_MS = 5000;
 /** A dialog unreadable for this long is taken to be drawn for another terminal's size. */
@@ -73,6 +72,14 @@ export class SessionChannel extends EventEmitter {
   private agents: AgentTracker;
   private agentsAt = 0;
   private openAgents = new Set<string>();
+  private readonly terminal: Terminal = {
+    read: () => (this.attached ? readPanel(this.att!.screen.rows()) : null),
+    write: (data) => this.write(data),
+    dialogOpen: () => !!this.state.prompt || this.state.status === 'waiting',
+    wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+    fit: () => this.fit(),
+    restore: () => this.restoreSize(),
+  };
   /** Everything typed into the session goes through here. */
   readonly control: AgentControl;
   private retryAt = 0;
@@ -105,14 +112,7 @@ export class SessionChannel extends EventEmitter {
       () => this.state.cwd,
     );
     this.control = new AgentControl({
-      terminal: {
-        read: () => (this.attached ? readPanel(this.att!.screen.rows()) : null),
-        write: (data) => this.write(data),
-        dialogOpen: () => !!this.state?.prompt || this.state?.status === 'waiting',
-        wait: (ms) => new Promise((r) => setTimeout(r, ms)),
-        fit: () => this.fit(),
-        restore: () => this.restoreSize(),
-      },
+      terminal: this.terminal,
       agents: () => this.state?.agents ?? [],
       task: (id) => this.agents.task(id),
       counts: () => new Map([['main', this.parser.all().length], ...this.state.agents.map((a): [string, number] => [a.id, this.agents.itemCount(a.id)])]),
@@ -428,12 +428,8 @@ export class SessionChannel extends EventEmitter {
         if (a.exited || !this.queue.length || this.state.prompt || this.state.status === 'waiting') return;
         const text = this.queue.shift()!;
         this.awaitingEcho.push(text);
-        // Bracketed paste keeps multi-line messages in one prompt; Enter submits it.
-        a.pty.write(`\x1b[200~${text}\x1b[201~`);
         this.update({ queued: [...this.queue] });
-        await new Promise((r) => setTimeout(r, PASTE_MS));
-        if (!a.exited) a.pty.write('\r');
-        await new Promise((r) => setTimeout(r, PASTE_MS));
+        await submit(this.terminal, text);
       })
       .then((typed) => {
         if (!typed) this.retryAt = Date.now() + RETRY_MS;
