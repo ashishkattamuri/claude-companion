@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentInfo, AgentMessage, Result } from '../shared/api.js';
 import { AgentDriver, type DriveResult, type Target, type Terminal } from './agent-driver.js';
-import { openAgentTitle, titleMatches } from './agent-panel.js';
+import { openAgentTitle, titleMatches, unsentText, type Panel } from './agent-panel.js';
 
 /** Agents that stopped this recently may still be open in some terminal. */
 const RECENT_MS = 10 * 60_000;
 /** Waits for the input box of a terminal that was just attached or resized, before and after asking for a readable size. */
 const READY_WAITS = 12;
 const STEP_MS = 120;
+const UNSENT = "There's unsent text in the terminal.";
 
 export interface AgentControlDeps {
   terminal: Terminal;
@@ -37,6 +38,7 @@ export class AgentControl {
   private chain: Promise<unknown> = Promise.resolve();
   private running = 0;
   private fitted = false;
+  private mainSent = new Set<string>();
   private sent: Sent[] = [];
   /** Why something meant for main or an agent is being held, or where a terminal was left. */
   blocked: string | null = null;
@@ -53,10 +55,27 @@ export class AgentControl {
     return this.sent.map(({ since: _, ...m }) => m);
   }
 
+  /** Main is on screen with the keys going to its input, as far as that can matter here. */
+  mainIsUp = (): boolean => {
+    if (!this.d.agents().some((a) => this.about(a))) return true;
+    const p = this.d.terminal.dialogOpen() ? null : this.d.terminal.read();
+    return !!p && openAgentTitle(p) === null && !this.hidden(p) && !p.rows.some((r) => r.selected);
+  };
+
+  /** A message typed for main that didn't go: it is in an input every conversation shares. */
+  leftTyped(): void {
+    this.block("Your message was typed but not sent. It's still in the terminal's input.");
+  }
+
+  /** Remembers what Companion sent main, so finding it there later is no surprise. */
+  sentToMain(text: string): void {
+    this.mainSent.add(text);
+  }
+
   /** Runs `type` with main on screen and the keys going to its input; false when that can't be had. */
-  inMain(type: () => Promise<void>): Promise<boolean> {
+  inMain(type: () => Promise<void>, { typing = true } = {}): Promise<boolean> {
     return this.exclusive(async () => {
-      const problem = await this.reachMain();
+      const problem = await this.reachMain(typing);
       this.block(problem);
       if (problem !== null) return false;
       await type();
@@ -90,6 +109,8 @@ export class AgentControl {
     if (agent.readOnly) return Promise.resolve({ ok: false, error: agent.readOnly });
     if (agent.status !== 'running') return Promise.resolve({ ok: false, error: "This agent isn't working." });
     return this.exclusive(async () => {
+      // It may have finished while this waited its turn.
+      if (this.d.agents().find((a) => a.id === agentId)?.status !== 'running') return { ok: false, error: "This agent isn't working." };
       await this.ready();
       const r = await this.driver.stop(this.target(agent));
       this.leftOn(r);
@@ -109,7 +130,7 @@ export class AgentControl {
         for (const later of this.sent) if (later.status === 'queued' && later.agentId === m.agentId && later.text === m.text) later.since = this.d.counts();
         changed = true;
       } else if (m.status === 'queued') {
-        const where = [...m.since.keys()].find((id) => id !== m.agentId && this.found(m, id));
+        const where = [...m.since.keys()].find((id) => id !== m.agentId && !this.meantFor(id, m) && this.found(m, id));
         if (where === undefined) continue;
         const name = this.d.agents().find((a) => a.id === where)?.name;
         Object.assign(m, { status: 'failed', error: `This reached ${name ? `"${name}"` : 'main'} instead.` });
@@ -119,7 +140,12 @@ export class AgentControl {
     if (changed) this.d.changed();
     if (this.blocked === null || this.busy) return;
     const panel = this.d.terminal.read();
-    if (panel && openAgentTitle(panel) === null) this.block(null);
+    if (panel && openAgentTitle(panel) === null && !unsentText(panel)) this.block(null);
+  }
+
+  /** Companion sent the same text there too, on purpose. */
+  private meantFor(where: string, m: Sent): boolean {
+    return where === 'main' ? this.mainSent.has(m.text) : this.sent.some((o) => o !== m && o.agentId === where && o.text === m.text);
   }
 
   private found(m: Sent, where: string): boolean {
@@ -127,7 +153,7 @@ export class AgentControl {
   }
 
   /** What stands in the way of typing in main, or null. */
-  private async reachMain(): Promise<string | null> {
+  private async reachMain(typing: boolean): Promise<string | null> {
     const agents = this.d.agents();
     if (!agents.length) return null;
     if (agents.some((a) => this.about(a))) await this.ready();
@@ -135,12 +161,22 @@ export class AgentControl {
     if (!panel) {
       return agents.some((a) => this.about(a)) ? "Can't read Claude Code's screen, and this could reach an agent instead of main. Use the terminal." : null;
     }
-    const hidden = panel.rows.length ? undefined : agents.find((a) => this.about(a) && titleMatches(panel.title, a.name));
+    // Text in the input goes along to whichever conversation is next: never add to it.
+    if (typing && unsentText(panel) && agents.some((a) => this.about(a))) return UNSENT;
+    const hidden = this.hidden(panel);
     if (hidden) return this.onAgent(hidden.name);
     if (openAgentTitle(panel) === null && !panel.rows.some((r) => r.selected)) return null;
     const r = await this.driver.toMain();
-    if (r.ok) return null;
+    if (r.ok) {
+      const now = this.d.terminal.read();
+      return typing && now && unsentText(now) ? UNSENT : null;
+    }
     return r.leftOn === null ? r.error : this.onAgent(r.leftOn);
+  }
+
+  /** An agent that is on screen without the list to show it. */
+  private hidden(p: Panel): AgentInfo | undefined {
+    return p.rows.length ? undefined : this.d.agents().find((a) => this.about(a) && titleMatches(p.title, a.name));
   }
 
   private onAgent(name: string): string {
@@ -160,7 +196,7 @@ export class AgentControl {
   }
 
   private leftOn(r: DriveResult): void {
-    this.block(r.leftOn === null ? null : `The terminal is still on "${r.leftOn}".`);
+    this.block(r.leftOn !== null ? `The terminal is still on "${r.leftOn}".` : !r.ok && r.typed ? r.error : null);
   }
 
   private block(why: string | null): void {

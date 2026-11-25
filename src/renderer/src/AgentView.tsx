@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { AgentInfo, SessionState } from '../../shared/api';
 import { api } from './api';
+import { drafts, useDraft } from './drafts';
 import { Conversation, type PendingMessage } from './Conversation';
 import { useAgent } from './store';
 
@@ -49,25 +50,21 @@ export function AgentView({
 }
 
 function AgentComposer({ state, agent, parent, onAgent, onShowTerminal }: { state: SessionState; agent: AgentInfo; parent: string; onAgent: (id: string | null) => void; onShowTerminal: () => void }) {
-  const [text, setText] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
+  const key = `${state.sessionId}/${agent.id}`;
+  const [text, setText, error] = useDraft(key);
   const readOnly = agent.readOnly;
   const why = error ?? state.blocked;
 
   const send = async () => {
-    if (!text.trim() || sending || readOnly) return;
-    setSending(true);
-    setText('');
+    if (!text.trim() || readOnly) return;
+    drafts.set(key, { text: '' });
     const r = await api.sendToAgent(state.sessionId, agent.id, text);
-    setSending(false);
-    if (r.ok) return;
-    setText(text);
-    setError(r.error);
+    // You may be looking at something else by now: it waits where it was typed.
+    if (!r.ok) drafts.giveBack(key, text, r.error);
   };
   const stop = async () => {
     const r = await api.stopAgent(state.sessionId, agent.id);
-    if (!r.ok) setError(r.error);
+    if (!r.ok) drafts.set(key, { text: drafts.get(key).text, error: r.error });
   };
 
   return (
@@ -92,13 +89,9 @@ function AgentComposer({ state, agent, parent, onAgent, onShowTerminal }: { stat
           autoFocus
           value={text}
           disabled={!!readOnly}
-          readOnly={sending}
           placeholder={readOnly ?? `Message ${agent.name}…`}
           aria-label={`Message ${agent.name}`}
-          onChange={(e) => {
-            setText(e.target.value);
-            setError(null);
-          }}
+          onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
@@ -119,8 +112,8 @@ function AgentComposer({ state, agent, parent, onAgent, onShowTerminal }: { stat
             </button>
           )}
           {!readOnly && (
-            <button className="send" onClick={() => void send()} disabled={sending || !text.trim()}>
-              {sending ? 'Sending…' : 'Send ↵'}
+            <button className="send" onClick={() => void send()} disabled={!text.trim()}>
+              Send ↵
             </button>
           )}
         </div>

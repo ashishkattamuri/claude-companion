@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useDraft } from './drafts';
 import type { SessionState } from '../../shared/api';
 import { COLD_WARN_TOKENS, cacheStatus, tokens } from '../../shared/cache';
 import { shortModel } from '../../shared/model';
@@ -25,7 +26,7 @@ const MODE_LABEL: Record<string, string> = {
 export { shortModel };
 
 export function Composer({ state, draft, onSend, onInterrupt, onCycleMode, onShowTerminal }: Props) {
-  const [text, setText] = useState(draft ?? '');
+  const [text, setText] = useDraft(state.sessionId, draft);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const mirror = state.mode === 'mirror';
@@ -33,7 +34,6 @@ export function Composer({ state, draft, onSend, onInterrupt, onCycleMode, onSho
   const busy = state.status === 'busy';
 
   useEffect(() => {
-    if (draft) setText(draft);
     box.current?.focus();
   }, [draft, state.sessionId]);
 
@@ -111,10 +111,10 @@ export function Composer({ state, draft, onSend, onInterrupt, onCycleMode, onSho
           }}
         />
         <div className="bar">
-          <button className="chip" onClick={() => setText((t) => `${t}@`)} disabled={mirror} title="Mention a file">
+          <button className="chip" onClick={() => setText(`${text}@`)} disabled={mirror} title="Mention a file">
             @ file
           </button>
-          <button className="chip" onClick={() => setText((t) => (t ? t : '/'))} disabled={mirror} title="Slash command">
+          <button className="chip" onClick={() => setText(text || '/')} disabled={mirror} title="Slash command">
             / command
           </button>
           <span className="chip static" title="Model">

@@ -92,7 +92,7 @@ describe('agentsLabel', () => {
 });
 
 describe('asker', () => {
-  const agent = { type: 'general-purpose', id: 'a', name: 'Retry logic', tool: { name: 'Bash', input: {} } };
+  const agent = { type: 'general-purpose', id: 'a', name: 'Retry logic', tool: { name: 'Bash', input: {} }, shown: null };
   it('names who is asking', () => {
     expect(asker(null)).toBe('Claude');
     expect(asker(agent)).toBe('Retry logic');

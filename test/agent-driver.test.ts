@@ -103,20 +103,20 @@ describe('AgentDriver.send', () => {
   ])('refuses with %s, touching nothing', async (_n, text, set, error) => {
     const p = new FakePanel(named('Alpha', 'Beta'));
     set(p);
-    expect(await driver(p).send(target(p, 1), text)).toEqual({ ok: false, error, leftOn: null });
+    expect(await driver(p).send(target(p, 1), text)).toMatchObject({ ok: false, error, leftOn: null });
     expect(p.keys).toEqual([]);
   });
 
   it('refuses when the agent is not in the list, and returns to main', async () => {
     const p = new FakePanel(named('Alpha'));
     const gone = { name: 'Beta', task: 'Beta task', siblings: [{ name: 'Alpha', task: 'Alpha task' }] };
-    expect(await driver(p).send(gone, 'hi')).toEqual({ ok: false, error: 'Claude Code no longer lists this agent.', leftOn: null });
+    expect(await driver(p).send(gone, 'hi')).toMatchObject({ ok: false, error: 'Claude Code no longer lists this agent.', leftOn: null });
     expect([p.open, p.selected, p.sent.length, pasted(p).length]).toEqual([MAIN, null, 0, 0]);
   });
 
   it('refuses when two agents have the same name and task', async () => {
     const p = new FakePanel([{ name: 'Same', task: 'Do it' }, { name: 'Same', task: 'Do it' }]);
-    expect(await driver(p).send(target(p, 1), 'hi')).toEqual({ ok: false, error: "Two agents look the same here, so this wasn't sent.", leftOn: null });
+    expect(await driver(p).send(target(p, 1), 'hi')).toMatchObject({ ok: false, error: "Two agents look the same here, so this wasn't sent.", leftOn: null });
     expect(p.keys).toEqual([]);
   });
 
@@ -174,7 +174,7 @@ describe('AgentDriver.send', () => {
     const p = new FakePanel(named('Alpha', 'Beta'));
     p.open = 0;
     p.ignoreDowns = Infinity;
-    expect(await driver(p).send(target(p, 1), 'hi')).toEqual({ ok: false, error: "Couldn't reach this agent in the terminal.", leftOn: null });
+    expect(await driver(p).send(target(p, 1), 'hi')).toMatchObject({ ok: false, error: "Couldn't reach this agent in the terminal.", leftOn: null });
     expect(p.sent).toEqual([]);
   });
 
@@ -185,6 +185,47 @@ describe('AgentDriver.send', () => {
     };
     expect(await driver(p).send(target(p, 1), 'hi')).toEqual({ ok: true, leftOn: 'Beta' });
     expect(p.sent).toEqual([['Beta task', 'hi']]);
+  });
+});
+
+describe('same-named agents (C1)', () => {
+  const same = (...tasks: string[]): FakeAgent[] => tasks.map((task) => ({ name: 'Same', task }));
+
+  it.each([
+    ['one task begins like the other', 'Run the tests', 'Run the tests in packages/api and fix them'],
+    ['the other way round', 'Run the tests in packages/api and fix them', 'Run the tests'],
+  ])('refuses when %s', async (_n, a, b) => {
+    const p = new FakePanel(same(b, a));
+    expect(await driver(p).send(target(p, 1), 'hi')).toMatchObject({ ok: false });
+    expect(await driver(p).stop(target(p, 1))).toMatchObject({ ok: false });
+    expect([p.sent, p.stopped]).toEqual([[], []]);
+  });
+
+  it('goes by the task it was given, not by what its conversation quotes', async () => {
+    const p = new FakePanel([{ name: 'Same', task: 'Review the output of: check the logs for errors' }, { name: 'Same', task: 'check the logs for errors' }]);
+    expect(await driver(p).send(target(p, 1), 'hi')).toEqual(DONE);
+    expect(p.sent).toEqual([['check the logs for errors', 'hi']]);
+  });
+});
+
+describe('what a failed send leaves behind (C3)', () => {
+  it.each<[string, (p: FakePanel) => void]>([
+    ['a dialog opens', (p) => void (p.dialog = true)],
+    ['the screen cannot be read', (p) => void (p.readable = false)],
+    ['the view switches', (p) => void (p.open = 0)],
+  ])('says the text is still in the terminal when, after typing, %s', async (_n, change) => {
+    const p = new FakePanel(named('Alpha', 'Beta'));
+    p.before = (d) => void (d.startsWith('\x1b[200~') && change(p));
+    const r = await driver(p).send(target(p, 1), 'hi');
+    expect(r).toMatchObject({ ok: false, typed: true });
+    expect((r as { error: string }).error).toContain("still in the terminal's input");
+    expect(p.sent).toEqual([]);
+  });
+
+  it('does not say so when nothing was typed', async () => {
+    const p = new FakePanel(named('Alpha'));
+    p.input = 'half a thought';
+    expect(await driver(p).send(target(p, 0), 'hi')).toMatchObject({ ok: false, typed: false });
   });
 });
 
@@ -207,7 +248,7 @@ describe('AgentDriver.stop', () => {
   it('refuses with unsent text in the terminal, touching nothing', async () => {
     const p = new FakePanel(named('Alpha'));
     p.input = 'half a thought';
-    expect(await driver(p).stop(target(p, 0))).toEqual({ ok: false, error: "There's unsent text in the terminal.", leftOn: null });
+    expect(await driver(p).stop(target(p, 0))).toMatchObject({ ok: false, error: "There's unsent text in the terminal.", leftOn: null });
     expect([p.stopped, p.keys]).toEqual([[], []]);
   });
 
@@ -236,6 +277,21 @@ describe('AgentDriver.toMain', () => {
     expect([p.open, p.selected, p.input]).toEqual([MAIN, null, '']);
   });
 
+  it('tries again when an Up is ignored (I6)', async () => {
+    const p = new FakePanel(named('Alpha'));
+    p.selected = 0;
+    p.ignoreUps = 1;
+    expect(await driver(p).toMain()).toEqual(DONE);
+    expect([p.selected, p.input]).toEqual([null, '']);
+  });
+
+  it('is not done while a row is still selected (I6)', async () => {
+    const p = new FakePanel(named('Alpha'));
+    p.selected = MAIN;
+    p.ignoreUps = Infinity;
+    expect(await driver(p).toMain()).toMatchObject({ ok: false });
+  });
+
   it('presses nothing when main is already open', async () => {
     const p = new FakePanel(named('Alpha'));
     await driver(p).toMain();
@@ -251,9 +307,34 @@ describe('AgentDriver.toMain', () => {
 });
 
 describe('submit', () => {
+  it('does not press Enter when the conversation is no longer the right one (C2)', async () => {
+    const p = new FakePanel(named('Alpha'));
+    p.before = (d) => void (d.startsWith('\x1b[200~') && (p.open = 0));
+    expect(await submit(p, 'for main', () => p.open === MAIN)).toBe(false);
+    expect([p.sent, p.keys.includes('\r')]).toEqual([[], false]);
+  });
+
+  it('does not press Enter again once it is no longer the right one (C2)', async () => {
+    const p = new FakePanel(named('Alpha'));
+    p.swallowEnters = 1;
+    p.before = (d) => void (d === '\r' && (p.open = 0));
+    expect(await submit(p, 'for main', () => p.open === MAIN)).toBe(false);
+    expect(p.sent).toEqual([]);
+  });
+
+  it('does not press Enter again on a screen that has become unreadable (C2)', async () => {
+    const p = new FakePanel([]);
+    p.swallowEnters = 1;
+    let reads = 0;
+    const read = p.read.bind(p);
+    p.read = () => (p.keys.includes('\r') && ++reads > 2 ? null : read());
+    expect(await submit(p, 'hello', () => true)).toBe(false);
+    expect(p.keys.filter((k) => k === '\r')).toHaveLength(1);
+  });
+
   it('submits once when Enter works', async () => {
     const p = new FakePanel([]);
-    expect(await submit(p, 'one\ntwo')).toBe(true);
+    expect(await submit(p, 'one\ntwo', () => true)).toBe(true);
     expect(p.sent).toEqual([['main', 'one\ntwo']]);
     expect(p.keys).toEqual(['\x1b[200~one\ntwo\x1b[201~', '\r']);
   });
@@ -261,14 +342,14 @@ describe('submit', () => {
   it('presses Enter again when the first was taken as part of the paste', async () => {
     const p = new FakePanel([]);
     p.swallowEnters = 1;
-    expect(await submit(p, 'hello')).toBe(true);
+    expect(await submit(p, 'hello', () => true)).toBe(true);
     expect(p.sent).toEqual([['main', 'hello']]);
   });
 
   it('presses Enter once on a screen it cannot read', async () => {
     const p = new FakePanel([]);
     p.readable = false;
-    expect(await submit(p, 'hello')).toBe(true);
+    expect(await submit(p, 'hello', () => true)).toBe(true);
     expect(p.keys).toEqual(['\x1b[200~hello\x1b[201~', '\r']);
   });
 
@@ -276,7 +357,7 @@ describe('submit', () => {
     const p = new FakePanel([]);
     p.before = (d) => void (d === '\r' && setTimeout(() => (p.input = 'their draft')));
     p.wait = () => new Promise((r) => setTimeout(r, 1));
-    await submit(p, 'hello');
+    await submit(p, 'hello', () => true);
     expect(p.keys.filter((k) => k === '\r')).toHaveLength(1);
   });
 
@@ -284,7 +365,7 @@ describe('submit', () => {
     const p = new FakePanel([]);
     p.swallowEnters = 1;
     p.before = (d) => void (d === '\r' && (p.dialog = true));
-    await submit(p, 'hello');
+    await submit(p, 'hello', () => true);
     expect(p.keys.filter((k) => k === '\r')).toHaveLength(1);
   });
 });

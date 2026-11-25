@@ -60,6 +60,8 @@ export interface PromptAgent {
   id: string | null;
   name: string | null;
   tool: { name: string; input: Record<string, unknown> } | null;
+  /** What the dialog itself shows of the call. */
+  shown: string | null;
 }
 
 /** A dialog Claude Code is showing in the terminal, offered in the UI as well. */

@@ -68,7 +68,8 @@ export function readPanel(rows: { text: string; dim: boolean }[]): Panel | null 
 export function openAgentTitle(p: Panel): string | null {
   // In a short terminal the list isn't drawn; the input still says whom it would message.
   if (!p.rows.length) return p.hint && p.input.startsWith('Message @') ? p.title : null;
-  return p.rows.some((r) => r.open && r.main) ? null : p.title;
+  const open = p.rows.filter((r) => r.open);
+  return open.length === 1 && open[0]!.main ? null : p.title;
 }
 
 /** Whether a title on screen, possibly cut short, is this agent's description. */
@@ -93,24 +94,54 @@ export interface PendingCall {
   input: Record<string, unknown>;
 }
 
-/** The agent behind the dialog on screen: the only one of its type whose waiting call is shown there. */
-export function matchApproval(screen: string[], type: string, pending: PendingCall[]): PendingCall | null {
-  const header = screen.findLastIndex((l) => /· from the .+ agent/.test(l));
+const AGENT_HEADER = /^\s*(.+?) · from the (.+?) agent\b/;
+const BLOCK = /^\s*╌{5,}/;
+/** The calls each kind of dialog asks about. Others show too little to tell whose call they are. */
+const DIALOG_TOOLS: Record<string, string[]> = {
+  'bash command': ['Bash'],
+  'edit file': ['Edit', 'MultiEdit'],
+  'create file': ['Write'],
+  'write file': ['Write'],
+  'read file': ['Read'],
+  fetch: ['WebFetch'],
+};
+/** Enough of a cut-short command to go by. */
+const MIN_CUT = 12;
+
+/** What an agent's dialog shows of the call it asks about: the block between dashed lines, or all of it. */
+export function dialogBlock(screen: string[]): string | null {
+  const header = screen.findLastIndex((l) => AGENT_HEADER.test(l));
   if (header < 0) return null;
-  const dialog = squeeze(screen.slice(header + 1).join(''));
-  const matches = pending.filter((c) => {
-    if (c.type !== type) return false;
-    const key = squeeze(callKey(c.input)).slice(0, 80);
-    return key !== '' && dialog.includes(key);
-  });
+  const rest = screen.slice(header + 1);
+  const top = rest.findIndex((l) => BLOCK.test(l));
+  const bottom = top < 0 ? -1 : rest.findIndex((l, i) => i > top && BLOCK.test(l));
+  const question = rest.findIndex((l) => /^\s*(❯\s*)?1\. /.test(l)) - 1;
+  const block = bottom > 0 ? rest.slice(top + 1, bottom) : rest.slice(0, Math.max(0, question));
+  return block.map((l) => l.trim()).filter(Boolean).join('\n') || null;
+}
+
+/** The agent behind the dialog on screen: the only one of its type whose waiting call is the one shown. */
+export function matchApproval(screen: string[], type: string, pending: PendingCall[]): PendingCall | null {
+  const header = screen.findLast((l) => AGENT_HEADER.test(l))?.match(AGENT_HEADER)?.[1]?.toLowerCase();
+  const tools = DIALOG_TOOLS[header ?? ''];
+  const block = dialogBlock(screen);
+  if (!tools || !block) return null;
+  const matches = pending.filter((c) => c.type === type && tools.includes(c.name) && shows(block, c));
   return new Set(matches.map((c) => c.id)).size === 1 ? matches.at(-1)! : null;
 }
 
-/** What a dialog shows of a call. */
-function callKey(input: Record<string, unknown>): string {
-  for (const k of ['command', 'url', 'query', 'pattern', 'skill']) if (typeof input[k] === 'string') return input[k];
-  for (const k of ['file_path', 'notebook_path']) if (typeof input[k] === 'string') return input[k].split('/').at(-1)!;
-  return '';
+function shows(block: string, call: PendingCall): boolean {
+  if (call.name === 'Bash') {
+    const shown = squeeze(block);
+    const command = squeeze(String(call.input.command ?? ''));
+    if (!shown.endsWith('…')) return command !== '' && shown === command;
+    const cut = shown.slice(0, -1);
+    return cut.length >= MIN_CUT && command.startsWith(cut);
+  }
+  const words = block.split(/\s+/);
+  if (call.name === 'WebFetch') return words.includes(String(call.input.url ?? ''));
+  const file = String(call.input.file_path ?? '').split('/').at(-1)!;
+  return file !== '' && words.some((w) => w.split('/').at(-1)!.replace(/[?:]$/, '') === file);
 }
 
 const squeeze = (s: string) => s.replace(/\s+/g, '');

@@ -482,6 +482,7 @@ function PromptCard({ prompt, pendingTool, cwd, onAnswer }: { prompt: Exclude<Sc
         <b>{prompt.kind === 'permission' || prompt.agent ? `${asker(prompt.agent)} wants to ${pendingTool ? verbFor(pendingTool.name) : 'continue'}` : prompt.question}</b>
         {prompt.header && <span className="muted">{prompt.header}</span>}
       </header>
+      {!pendingTool && prompt.agent?.shown && <pre className="cmd">{prompt.agent.shown}</pre>}
       {command && <pre className="cmd">$ {command}</pre>}
       {!command && pendingTool && ['Edit', 'MultiEdit', 'Write'].includes(pendingTool.name) && (
         <>

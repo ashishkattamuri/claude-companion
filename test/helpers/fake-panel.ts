@@ -27,6 +27,7 @@ export class FakePanel implements Terminal {
   restore = () => void this.restored++;
   readableOnceFit = false;
   ignoreDowns = 0;
+  ignoreUps = 0;
   /** Enters taken as part of the paste before them, as Claude Code does while it is starting up. */
   swallowEnters = 0;
   /** Reads right after a key that find a half-drawn screen. */
@@ -84,6 +85,7 @@ export class FakePanel implements Terminal {
       if (this.ignoreDowns-- > 0) return;
       this.selected = this.selected === null ? this.open : Math.min(this.selected + 1, this.agents.length - 1);
     } else if (data === '\x1b[A') {
+      if (this.ignoreUps-- > 0) return;
       if (this.selected === null) this.input = 'recalled from history';
       else this.selected = this.selected === MAIN ? null : this.selected - 1;
     } else if (data === '\r') {

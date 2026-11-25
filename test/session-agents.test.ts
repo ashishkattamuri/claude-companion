@@ -70,3 +70,15 @@ it('asks for a readable dialog once, when one stays unreadable', () => {
   expect(redrawDue(w, true, 7000)).toBe(false);
   expect(redrawDue(w, true, 8000)).toBe(true);
 });
+
+it('takes an unfinished agent for over when its plain-terminal session restarted since (I3)', () => {
+  addAgent('a', 'Retry logic');
+  mkdirSync(join(root, 'sessions'), { recursive: true });
+  writeFileSync(join(root, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, status: 'busy', startedAt: Date.now() + 5000 }));
+  channel = new SessionChannel(
+    's1',
+    { projectsDir: join(root, 'projects'), claudeDir: root, claudeBin: 'false', env: () => ({}) },
+    { cwd: '/repo', title: 't', mode: 'mirror', mirrorPid: process.pid },
+  );
+  expect(channel.state.agents).toMatchObject([{ status: 'ended' }]);
+});

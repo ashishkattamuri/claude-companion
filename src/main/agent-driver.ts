@@ -21,7 +21,7 @@ export interface Target {
 }
 
 /** `leftOn`: the agent the terminal still shows, when it couldn't be put back. */
-export type DriveResult = { ok: true; leftOn: string | null } | { ok: false; error: string; leftOn: string | null };
+export type DriveResult = { ok: true; leftOn: string | null } | { ok: false; error: string; leftOn: string | null; /** The text is in the terminal's input, unsent. */ typed: boolean };
 
 const UP = '\x1b[A';
 const DOWN = '\x1b[B';
@@ -34,35 +34,56 @@ const TASK_CHARS = 60;
 const UNREADABLE = "Can't read Claude Code's screen.";
 const SWITCHED = "The terminal changed before this was sent, so it wasn't.";
 
-class Refused extends Error {}
+class Refused extends Error {
+  typed = false;
+}
+
+/** Refused after the text was typed: it is in an input that every conversation shares. */
+class LeftTyped extends Refused {
+  override typed = true;
+
+  constructor(why: string) {
+    super(`${why} It's still in the terminal's input.`);
+  }
+}
 
 /** Claude Code takes a moment to take in a paste; an Enter before that becomes part of it. */
 const PASTE_MS = 80;
 const ENTERS = 3;
 
-/** Types a message into the conversation on screen and submits it; false when it stays in the input. */
-export async function submit(t: Terminal, text: string): Promise<boolean> {
+/**
+ * Types a message into the conversation on screen and submits it; false when it stays in the input.
+ * The conversation can change under us: Enter is only pressed while `stillRight`.
+ */
+export async function submit(t: Terminal, text: string, stillRight: () => boolean): Promise<boolean> {
   // Bracketed paste keeps multi-line messages in one prompt.
   t.write(`\x1b[200~${text}\x1b[201~`);
   await t.wait(PASTE_MS);
-  return enter(t, text, () => true);
+  return enter(t, text, stillRight);
 }
 
 /** Presses Enter until the message leaves the input, as long as it is our message that is there. */
 async function enter(t: Terminal, text: string, stillRight: () => boolean): Promise<boolean> {
   for (let i = 0; i < ENTERS; i++) {
-    if (!stillRight()) return false;
+    // A screen that is being redrawn may come right; a conversation that has changed must.
+    for (let j = 0; !stillRight(); j++) {
+      if (j >= SETTLE) return false;
+      await t.wait(PASTE_MS);
+    }
     t.write('\r');
     let seen = false;
+    let last: Panel | null = null;
     for (let j = 0; j < SETTLE; j++) {
       await t.wait(PASTE_MS);
       if (t.dialogOpen()) return true;
-      const p = t.read();
-      if (p && !holds(p, text)) return true;
-      seen ||= !!p;
+      last = t.read();
+      if (last && !holds(last, text)) return true;
+      seen ||= !!last;
     }
-    // Nothing to go by on a screen that can't be read: it was typed as well as it can be.
+    // Nothing to go by on a screen that was never readable: it is typed as well as it can be.
     if (!seen) return true;
+    // Only another look at our own text allows another Enter.
+    if (!last) return false;
   }
   return false;
 }
@@ -92,7 +113,7 @@ export class AgentDriver {
   }
 
   async send(target: Target, text: string): Promise<DriveResult> {
-    if (/^\s*[/!]/.test(text)) return { ok: false, error: "Commands can't be sent to an agent.", leftOn: null };
+    if (/^\s*[/!]/.test(text)) return { ok: false, error: "Commands can't be sent to an agent.", leftOn: null, typed: false };
     return this.with(target, async () => {
       const p = await this.read();
       if (unsentText(p)) throw new Refused("There's unsent text in the terminal.");
@@ -101,9 +122,18 @@ export class AgentDriver {
       const ready = this.look();
       if (!this.isOpen(ready, target) || unsentText(ready)) throw new Refused(SWITCHED);
       this.t.write(`\x1b[200~${text}\x1b[201~`);
-      const typed = await this.settle((q) => unsentText(q) && !q.rows.some((r) => r.selected));
-      if (!typed || !this.isOpen(this.look(), target)) throw new Refused("The terminal switched away before this was sent. It's still in the terminal's input.");
-      if (!(await enter(this.t, text, () => this.isOpen(this.look(), target)))) throw new Refused("It was typed but not sent. It's still in the terminal's input.");
+      try {
+        const typed = await this.settle((q) => unsentText(q) && !q.rows.some((r) => r.selected));
+        if (!typed || !this.isOpen(this.look(), target)) throw new Refused('The terminal switched away before this was sent.');
+        const right = () => {
+          const p = this.t.dialogOpen() ? null : this.t.read();
+          return !!p && this.isOpen(p, target);
+        };
+        if (!(await enter(this.t, text, right))) throw new Refused('It was typed but not sent.');
+      } catch (err) {
+        if (!(err instanceof Refused)) throw err;
+        throw new LeftTyped(err.message);
+      }
     });
   }
 
@@ -126,31 +156,33 @@ export class AgentDriver {
     try {
       await this.read();
       await this.show(null);
+      const p = this.look();
+      if (openAgentTitle(p) !== null || p.rows.some((r) => r.selected)) throw new Refused("Couldn't get the terminal back to main.");
       return { ok: true, leftOn: null };
     } catch (err) {
       if (!(err instanceof Refused)) throw err;
-      return { ok: false, error: err.message, leftOn: this.openNow() };
+      return { ok: false, error: err.message, leftOn: this.openNow(), typed: false };
     }
   }
 
   /** Runs `work`, then shows again whatever was on screen before it. */
   private async with(target: Target, work: () => Promise<void>): Promise<DriveResult> {
     this.left = this.timeoutMs;
-    if (target.siblings.some((s) => s.name === target.name && taskKey(s.task) === taskKey(target.task)))
-      return { ok: false, error: "Two agents look the same here, so this wasn't sent.", leftOn: null };
+    if (target.siblings.some((s) => s.name === target.name && alike(s.task, target.task)))
+      return { ok: false, error: "Two agents look the same here, so this wasn't sent.", leftOn: null, typed: false };
     let before: string | null;
-    let error: string | null = null;
+    let failed: Refused | null = null;
     try {
       before = openAgentTitle(await this.read());
     } catch (err) {
       if (!(err instanceof Refused)) throw err;
-      return { ok: false, error: err.message, leftOn: null };
+      return { ok: false, error: err.message, leftOn: null, typed: false };
     }
     try {
       await work();
     } catch (err) {
       if (!(err instanceof Refused)) throw err;
-      error = err.message;
+      failed = err;
     }
     this.left = this.timeoutMs / 2;
     try {
@@ -160,7 +192,7 @@ export class AgentDriver {
     }
     const now = this.openNow();
     const leftOn = now !== null && now !== before ? now : null;
-    return error === null ? { ok: true, leftOn } : { ok: false, error, leftOn };
+    return failed ? { ok: false, error: failed.message, leftOn, typed: failed.typed } : { ok: true, leftOn };
   }
 
   /** Opens the agent: rows with its name first, then rows that show an activity instead of a name. */
@@ -206,9 +238,17 @@ export class AgentDriver {
     for (;;) {
       const p = this.look();
       if (!p.rows.some((r) => r.selected)) return;
-      const out = p.rows[0]!.selected;
-      if (out) this.t.write(UP);
-      if (out ? !(await this.settle((q) => !q.rows.some((r) => r.selected))) : !(await this.press(UP, 1))) return;
+      if (!p.rows[0]!.selected) {
+        if (!(await this.press(UP, IGNORED))) return;
+        continue;
+      }
+      // The last one: pressed again only if it is seen to have done nothing.
+      let left = false;
+      for (let i = 0; i < IGNORED && !left; i++) {
+        this.t.write(UP);
+        left = await this.settle((q) => !q.rows.some((r) => r.selected));
+      }
+      if (!left) return;
     }
   }
 
@@ -276,10 +316,11 @@ export class AgentDriver {
   private isOpen(p: Panel, target: Target): boolean {
     const title = openAgentTitle(p);
     if (title === null || !titleMatches(title, target.name)) return false;
-    // Several agents could carry this title: the task on screen must be this one's too.
-    if (!target.siblings.some((s) => titleMatches(title, s.name))) return true;
-    const task = taskKey(target.task);
-    return task !== '' && squeeze(p.body).includes(task);
+    // Several agents could carry this title: the task on screen must be this one's, and no other's.
+    const clashing = target.siblings.filter((s) => titleMatches(title, s.name));
+    if (!clashing.length) return true;
+    if (clashing.some((s) => alike(s.task, target.task))) return false;
+    return squeeze(p.body).includes(`${TASK_MARK}${taskKey(target.task)}`);
   }
 }
 
@@ -289,8 +330,16 @@ function atEnd(p: Panel): boolean {
 }
 
 const squeeze = (s: string) => s.replace(/[\s`]+/g, '');
+/** What Claude Code draws above an agent's task. */
+const TASK_MARK = '›Frommain❯';
 /** The start of a task as it can be recognised on screen, where it is wrapped and loses its backticks. */
 const taskKey = (task: string) => squeeze(task).slice(0, TASK_CHARS);
+/** Too alike to tell apart by what the screen shows of them; a task we don't know is like any other. */
+function alike(a: string, b: string): boolean {
+  const [x, y] = [taskKey(a), taskKey(b)];
+  return x.startsWith(y) || y.startsWith(x);
+}
+
 /**
  * What a key can change. Rows change what they say by themselves, so their text counts only where a
  * key may scroll them past a selection that stays in place.

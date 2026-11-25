@@ -89,7 +89,7 @@ try {
   await page.selectOption('#ns-model', 'haiku');
   await page.fill(
     '#ns-prompt',
-    'Start two general-purpose agents in the background (run_in_background true), with the descriptions "Alpha loop" and "Beta loop". Tell each to run exactly `bash tick.sh 45` with the Bash tool three times, one call after another (run_in_background false, timeout 120000), then report done plus anything the user told it. After launching them reply only LAUNCHED.',
+    'Start two general-purpose agents in the background (run_in_background true), with the descriptions "Alpha loop" and "Beta loop". Tell each to run exactly `bash tick.sh 60` with the Bash tool three times, waiting for each result before making the next call (run_in_background false, timeout 120000), then report done plus anything the user told it. After launching them reply only LAUNCHED.',
   );
   await page.keyboard.press('Meta+Enter');
   check('both agents show in the strip, at work', await until(async () => /Running bash tick|Running .*/.test(await tab('Alpha loop').innerText()) && (await tab('Beta loop').count()) === 1, 90000));
@@ -118,7 +118,8 @@ try {
   await box.fill('The secret word is PELICAN.\nInclude it in your report.');
   await page.locator('.composer-box.agent .send').click();
   check('the message is typed to the agent', await until(async () => (await thread()).includes('PELICAN')));
-  check('…delivered after its current step', await until(async () => (await thread()).includes('Delivered · from Companion'), 120000));
+  // Its current step may be all three calls at once, when Haiku makes them together.
+  check('…delivered after its current step', await until(async () => (await thread()).includes('Delivered · from Companion'), 240000));
   check('…to that agent and nowhere else', saidIn('PELICAN').join() === 'Alpha loop');
   check('…leaving the other terminal on main', (await until(async () => onMain(), 10000)) || (await why('main'), false));
   await shot('2-message');

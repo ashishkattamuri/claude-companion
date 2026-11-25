@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AgentControl } from '../src/main/agent-control.js';
+import { submit } from '../src/main/agent-driver.js';
 import type { AgentInfo } from '../src/shared/api.js';
 import { FakePanel, MAIN } from './helpers/fake-panel.js';
 
@@ -36,8 +37,7 @@ beforeEach(() => {
 /** What SessionChannel does to send main a message. */
 const typeInMain = async () => {
   typed.push('hello main');
-  panel.write('\x1b[200~hello main\x1b[201~');
-  panel.write('\r');
+  await submit(panel, 'hello main', control.mainIsUp);
 };
 
 describe('main guard', () => {
@@ -138,6 +138,48 @@ describe('main guard', () => {
     expect(control.busy).toBe(false);
   });
 
+  it.each<[string, () => void]>([
+    ['main is open', () => {}],
+    ['an agent is open', () => void (panel.open = 0)],
+  ])('never adds to unsent text when %s (C3)', async (_n, set) => {
+    set();
+    panel.input = 'for alpha only';
+    expect(await control.inMain(typeInMain)).toBe(false);
+    expect([typed, panel.sent]).toEqual([[], []]);
+    expect(control.blocked).toBe("There's unsent text in the terminal.");
+    control.check();
+    expect(control.blocked).not.toBeNull();
+    panel.input = '';
+    panel.open = MAIN;
+    control.check();
+    expect(control.blocked).toBeNull();
+  });
+
+  it('still interrupts main over unsent text', async () => {
+    panel.input = 'half a thought';
+    expect(await control.inMain(async () => panel.write('\x1b'), { typing: false })).toBe(true);
+    expect(panel.stopped).toEqual(['main']);
+  });
+
+  it('does not hand main what a failed message to an agent left in the terminal (C3)', async () => {
+    let once = true;
+    panel.before = (d) => {
+      if (!d.startsWith('\x1b[200~') || !once) return;
+      once = false;
+      panel.open = 0;
+    };
+    const agent = control.send('b', 'for docs only');
+    const main = control.inMain(typeInMain);
+    expect([(await agent).ok, await main]).toEqual([false, false]);
+    expect(panel.sent).toEqual([]);
+  });
+
+  it('does not submit main’s message when another terminal switches to an agent while it is typed (C2)', async () => {
+    panel.before = (d) => void (d.startsWith('\x1b[200~') && (panel.open = 0));
+    await control.inMain(typeInMain);
+    expect(panel.sent).toEqual([]);
+  });
+
   it('carries on after something it ran threw', async () => {
     await expect(control.inMain(async () => Promise.reject(new Error('x')))).rejects.toThrow('x');
     expect(await control.inMain(typeInMain)).toBe(true);
@@ -187,6 +229,19 @@ describe('messages to agents', () => {
     landed[where]!.push('use jitter');
     control.check();
     expect(statuses()).toEqual([['b', 'use jitter', 'failed', `This reached ${name} instead.`]]);
+  });
+
+  it('does not call it misdelivered when the same text was sent there on purpose (I4)', async () => {
+    await control.send('a', 'continue');
+    await control.send('b', 'continue');
+    landed.b!.push('continue');
+    control.check();
+    expect(control.messages.map((m) => [m.agentId, m.status])).toEqual([['a', 'queued'], ['b', 'delivered']]);
+    control.sentToMain('ok');
+    await control.send('a', 'ok');
+    landed.main!.push('ok');
+    control.check();
+    expect(control.messages.at(-1)).toMatchObject({ agentId: 'a', status: 'queued' });
   });
 
   it('matches two equal messages to two records', async () => {
@@ -253,6 +308,15 @@ describe('stopping an agent', () => {
     expect(await control.stop('b')).toEqual({ ok: true, value: undefined });
     expect(panel.stopped).toEqual(['docs task']);
   });
+  it('does nothing to one that finished while it was waiting its turn', async () => {
+    const first = control.send('a', 'hi');
+    const stop = control.stop('b');
+    agents[1] = info('b', 'Check docs', { status: 'finished' });
+    await first;
+    expect(await stop).toEqual({ ok: false, error: "This agent isn't working." });
+    expect(panel.stopped).toEqual([]);
+  });
+
   it('does nothing to one that is not at work', async () => {
     agents[1] = info('b', 'Check docs', { status: 'waiting' });
     expect(await control.stop('b')).toEqual({ ok: false, error: "This agent isn't working." });

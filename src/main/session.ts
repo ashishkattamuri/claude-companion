@@ -270,7 +270,7 @@ export class SessionChannel extends EventEmitter {
   /** Interrupts main; Esc would stop whichever agent is on screen. A dialog takes it as it is. */
   interrupt(): void {
     if (this.state.prompt || this.state.status === 'waiting') return this.write('\x1b');
-    void this.control.inMain(async () => this.write('\x1b'));
+    void this.control.inMain(async () => this.write('\x1b'), { typing: false });
   }
 
   /** Shift+Tab: Claude Code cycles default → accept edits → plan mode. */
@@ -333,9 +333,10 @@ export class SessionChannel extends EventEmitter {
       if (this.parser.facts.title && this.parser.facts.title !== this.state.title) this.update({ title: this.parser.facts.title });
     }
 
+    // Agents first: a dialog is matched to the calls they have made.
+    this.tickAgents();
     if (this.state.mode === 'mirror') this.tickMirror();
     else if (this.bg) this.tickBackground();
-    this.tickAgents();
     this.update({ facts: { ...this.parser.facts } });
   }
 
@@ -370,11 +371,12 @@ export class SessionChannel extends EventEmitter {
       setTimeout(() => this.restoreSize(), REDRAW_MS);
     }
 
-    // Claude Code only says what type of agent is asking; its transcript may say which a moment later.
-    if (this.attached && prompt && (prompt.kind === 'permission' || prompt.kind === 'choice') && prompt.agent && !prompt.agent.id) {
+    // Claude Code only says what type of agent is asking; the transcripts say which, and may catch up later.
+    if (this.attached && prompt && (prompt.kind === 'permission' || prompt.kind === 'choice') && prompt.agent) {
       const call = matchApproval(this.att!.screen.lines(), prompt.agent.type, this.agents.pending());
       const name = call && this.state.agents.find((a) => a.id === call.id)?.name;
-      if (call && name) prompt = { ...prompt, agent: { type: call.type, id: call.id, name, tool: { name: call.name, input: call.input } } };
+      const found = call && name ? { id: call.id, name, tool: { name: call.name, input: call.input } } : { id: null, name: null, tool: null };
+      prompt = { ...prompt, agent: { ...prompt.agent, ...found } };
     }
 
     const status: SessionState['status'] =
@@ -390,7 +392,7 @@ export class SessionChannel extends EventEmitter {
     this.agentsAt = now;
     const { agents, changed } = this.agents.poll({
       live: this.state.mode !== 'history',
-      startedAt: this.bg?.startedAt ?? null,
+      startedAt: this.state.mode === 'mirror' ? (this.mirrorPid === null ? null : readEntry(this.deps.claudeDir, this.mirrorPid).startedAt) : (this.bg?.startedAt ?? null),
       drivable: this.state.mode === 'attached' || this.state.mode === 'background',
       now,
       needs: promptAgent(this.state.prompt),
@@ -409,7 +411,7 @@ export class SessionChannel extends EventEmitter {
       this.emit('ended');
       return;
     }
-    const status = readStatus(this.deps.claudeDir, this.mirrorPid);
+    const { status } = readEntry(this.deps.claudeDir, this.mirrorPid);
     this.update({ status: status === 'busy' ? 'busy' : status === 'waiting' ? 'waiting' : 'idle' });
   }
 
@@ -429,7 +431,8 @@ export class SessionChannel extends EventEmitter {
         const text = this.queue.shift()!;
         this.awaitingEcho.push(text);
         this.update({ queued: [...this.queue] });
-        await submit(this.terminal, text);
+        this.control.sentToMain(text);
+        if (!(await submit(this.terminal, text, this.control.mainIsUp))) this.control.leftTyped();
       })
       .then((typed) => {
         if (!typed) this.retryAt = Date.now() + RETRY_MS;
@@ -469,11 +472,12 @@ export function redrawDue(w: { since: number | null; asked: boolean }, unreadabl
   return true;
 }
 
-function readStatus(claudeDir: string, pid: number): string | null {
+function readEntry(claudeDir: string, pid: number): { status: string | null; startedAt: number | null } {
   try {
-    return JSON.parse(readFileSync(join(claudeDir, 'sessions', `${pid}.json`), 'utf8')).status ?? null;
+    const r = JSON.parse(readFileSync(join(claudeDir, 'sessions', `${pid}.json`), 'utf8'));
+    return { status: r.status ?? null, startedAt: typeof r.startedAt === 'number' ? r.startedAt : null };
   } catch {
-    return null;
+    return { status: null, startedAt: null };
   }
 }
 

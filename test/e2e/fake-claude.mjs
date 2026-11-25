@@ -396,7 +396,7 @@ function runDaemon([sessionId, ...args]) {
       pending = `t-${agent.id}`;
       asking = agent;
       clear();
-      out("────────────────────\n Bash command · from the general-purpose agent      1 of 1\n\n touch dead-letters.sql\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again\n   3. No\n\n Esc to cancel\n");
+      out("────────────────────\n Bash command · from the general-purpose agent      1 of 1\n╌╌╌╌╌╌╌╌╌╌\n touch dead-letters.sql\n╌╌╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again\n   3. No\n\n Esc to cancel\n");
       setTimeout(() => status('waiting', 'permission prompt'), 300);
       return;
     }

@@ -1,4 +1,5 @@
 import xtermHeadless from '@xterm/headless';
+import { dialogBlock } from './agent-panel.js';
 import type { ScreenPrompt } from '../shared/api.js';
 
 const { Terminal } = xtermHeadless;
@@ -94,7 +95,7 @@ export function detectPrompt(lines: string[]): ScreenPrompt | null {
   while (q >= 0 && !lines[q]!.trim()) q--;
   const question = q >= 0 ? lines[q]!.trim() : '';
   const { header, agentType } = findHeader(lines, q);
-  const agent = agentType ? { type: agentType, id: null, name: null, tool: null } : null;
+  const agent = agentType ? { type: agentType, id: null, name: null, tool: null, shown: dialogBlock(lines) } : null;
   const kind = /proceed\?/i.test(question) ? 'permission' : 'choice';
   return { kind, question, options, header, agent };
 }

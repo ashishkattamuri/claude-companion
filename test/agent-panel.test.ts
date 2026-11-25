@@ -124,6 +124,33 @@ describe('approvals from agents', () => {
     expect(matchApproval(wrapped, 'general-purpose', [pending('a', 'touch alpha.txt')])?.id).toBe('a');
   });
 
+  const dialog = (header: string, ...body: string[]) => ['─'.repeat(40), ` ${header} · from the general-purpose agent`, '╌'.repeat(40), ...body, '╌'.repeat(40), ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No'];
+
+  it('does not take a call for a longer one that contains it (I1)', () => {
+    expect(matchApproval(dialog('Bash command', ' npm test && git push --force'), 'general-purpose', [pending('a', 'npm test')])).toBeNull();
+  });
+
+  it('does not take one tool’s call for another’s dialog (I1)', () => {
+    const grep = { id: 'g', type: 'general-purpose', name: 'Grep', input: { pattern: 'test' } };
+    expect(matchApproval(dialog('Tool use', ' db - drop_table latest_users'), 'general-purpose', [grep])).toBeNull();
+    expect(matchApproval(dialog('Bash command', ' test'), 'general-purpose', [grep])).toBeNull();
+  });
+
+  it('finds a command that is cut short on screen', () => {
+    expect(matchApproval(dialog('Bash command', ' npm run build && npm run …'), 'general-purpose', [pending('a', 'npm run build && npm run test:all')])?.id).toBe('a');
+    expect(matchApproval(dialog('Bash command', ' npm …'), 'general-purpose', [pending('a', 'npm run build')])).toBeNull();
+  });
+
+  it('keeps what the dialog shows, for when the agent is not known', () => {
+    expect(detectPrompt(lines('permission'))).toMatchObject({ agent: { shown: 'touch alpha.txt' } });
+  });
+
+  it('takes main to be on screen only when its row alone is open', () => {
+    const rule = '─'.repeat(30);
+    const p = readPanel([`${rule} Alpha ─`, '❯ ', rule, '  ⏺ main', '  ⏺ general-purpose  Alpha'].map((text) => ({ text, dim: false })))!;
+    expect(openAgentTitle(p)).toBe('Alpha');
+  });
+
   it('finds an edit by its file', () => {
     const edit = ['─'.repeat(40), ' Edit file · from the general-purpose agent', ' src/webhooks/send.ts', ' Do you want to make this edit to send.ts?', ' ❯ 1. Yes', '   2. No'];
     const call = { id: 'e', type: 'general-purpose', name: 'Edit', input: { file_path: '/repo/src/webhooks/send.ts' } };
