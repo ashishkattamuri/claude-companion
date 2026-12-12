@@ -154,6 +154,8 @@ export interface SessionExtras {
   toolsEverywhere: boolean;
   notes: { path: string; updatedAt: string; behind: boolean; preview: string } | null;
   notesUpdating: boolean;
+  /** The claim ledger: decisions with status; superseded ones are kept but never handed on. */
+  claims: { id: string; text: string; reason: string; status: 'active' | 'disputed' | 'superseded'; supersededBy?: string; evidence: string[] }[];
   pins: { path: string; label: string }[];
   /** The chat this one was opened from. */
   parent: { id: string; title: string; kind: string } | null;

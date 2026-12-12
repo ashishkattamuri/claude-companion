@@ -266,6 +266,26 @@ export function DetailsRail({ state, items, extras, onNavigate, onError, onRevie
         )}
       </section>
 
+      {extras && extras.claims.length > 0 && (
+        <section>
+          <h2>Decisions</h2>
+          <ul className="claims">
+            {extras.claims.map((c) => (
+              <li
+                key={c.id}
+                className={`claim ${c.status}`}
+                title={[c.reason && `Why: ${c.reason}`, ...c.evidence.map((q) => `“${q}”`)].filter(Boolean).join('\n')}
+              >
+                <span className={`claim-badge ${c.status}`}>{c.status}</span>
+                <span className="claim-text">{c.text}</span>
+                {c.supersededBy && <span className="muted small"> → {extras.claims.find((x) => x.id === c.supersededBy)?.text ?? c.supersededBy}</span>}
+              </li>
+            ))}
+          </ul>
+          <p className="muted small">Superseded decisions are kept with their evidence but never given to new chats.</p>
+        </section>
+      )}
+
       <section>
         <h2>Pinned files</h2>
         {extras?.pins.length === 0 && <p className="muted small">Pin the files this work depends on. They're kept through compacting and handed to new chats.</p>}

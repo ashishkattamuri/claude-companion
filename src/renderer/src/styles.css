@@ -356,6 +356,13 @@ button.chip:hover:not(:disabled) { color: var(--ink); }
 .rail-buttons { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 6px; }
 .btn.small { padding: 4px 10px; font-size: 12px; }
 .notes-preview { margin: 8px 0 0; padding: 8px 10px; max-height: 260px; overflow: auto; font: 11.5px/1.45 var(--mono); white-space: pre-wrap; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--muted); }
+.claims { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; font-size: 12.5px; }
+.claim { line-height: 1.4; }
+.claim.superseded .claim-text { text-decoration: line-through; color: var(--faint); }
+.claim-badge { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; font-size: 10.5px; text-transform: uppercase; letter-spacing: .03em; }
+.claim-badge.active { color: var(--green); background: var(--green-soft); }
+.claim-badge.disputed { color: var(--amber); background: var(--amber-soft); }
+.claim-badge.superseded { color: var(--faint); background: var(--sunken); }
 .file-right { display: inline-flex; gap: 6px; align-items: center; }
 .icon-pin, .icon-x { border: 0; background: none; padding: 0 2px; font-size: 11px; color: var(--faint); opacity: 0; }
 .file:hover .icon-pin, .file .icon-x { opacity: 1; }

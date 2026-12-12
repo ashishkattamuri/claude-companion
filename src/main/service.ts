@@ -1154,6 +1154,7 @@ export class CompanionService {
       toolsEverywhere: this.toolsInstalledEverywhere(),
       notes: notes ? { path: notes.path, updatedAt: notes.updatedAt, behind: notesBehind(this.d.db, sessionId), preview: notes.text.slice(0, 1200) } : null,
       notesUpdating: this.notesRunning.has(sessionId),
+      claims: readClaims(this.d.db, sessionId).map(({ id, text, reason, status, supersededBy, evidence }) => ({ id, text, reason, status, supersededBy, evidence })),
       pins: this.pins(sessionId).map((path) => ({ path, label: this.display(sessionId, path) })),
       parent: parent ?? null,
       children,
