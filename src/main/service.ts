@@ -13,7 +13,7 @@ import { heaviest, type HeavyItem } from '../analyze/heavy.js';
 import { lastCall } from '../adapter/lastCall.js';
 import { cacheStatus } from '../shared/cache.js';
 import type { LlmClient } from '../analyze/llm.js';
-import { copyClaims, readClaims, updateSessionClaims } from '../analyze/claims-store.js';
+import { copyClaims, inheritClaims, readClaims, updateSessionClaims } from '../analyze/claims-store.js';
 import { renderClaimsForContext } from '../analyze/claims.js';
 import { notesBehind, notesPath, readNotes, recentExchanges, updateNotes } from '../analyze/notes.js';
 import { getRecap, recapDay, removeGoneSessionsFromRecaps, removeSessionsFromRecaps } from '../analyze/recap.js';
@@ -854,6 +854,11 @@ export class CompanionService {
       .prepare(`INSERT OR REPLACE INTO session_links(child_id, parent_id, title, kind, created_at) VALUES (?, ?, ?, ?, ?)`)
       .run(entry.sessionId, parentId, opts.title, opts.kind, new Date().toISOString());
     for (const pin of this.pins(parentId)) this.pinFile(entry.sessionId, pin);
+    try {
+      inheritClaims(this.d.db, parentId, entry.sessionId);
+    } catch {
+      // The new chat still has the decisions in its background context.
+    }
     const ch = this.channel(entry.sessionId, { cwd, title: opts.title, mode: 'history', sentFromApp: [opts.prompt] });
     ch.useBackground(entry);
     this.awaitTools(ch);

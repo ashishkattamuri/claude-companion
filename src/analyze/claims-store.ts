@@ -128,3 +128,21 @@ export function copyClaims(db: DB, fromId: string, toId: string): void {
     ).run(toId, fromId);
   })();
 }
+
+/**
+ * Starts a branched or handed-off chat with its parent's current decisions (active and disputed),
+ * so the new chat can confirm, dispute or supersede them. Superseded claims stay with the parent.
+ * The new chat's own messages are read from the start, so no read position is copied.
+ */
+export function inheritClaims(db: DB, fromId: string, toId: string, now = new Date().toISOString()): void {
+  db.transaction(() => {
+    db.prepare(
+      `INSERT OR REPLACE INTO session_claims SELECT ?, claim_id, text, reason, status, superseded_by, evidence_json, first_seen, last_updated
+       FROM session_claims WHERE session_id = ? AND status != 'superseded'`,
+    ).run(toId, fromId);
+    db.prepare(
+      `INSERT INTO claim_events(session_id, claim_id, status, superseded_by, evidence_json, ts)
+       SELECT ?, claim_id, status, superseded_by, evidence_json, ? FROM session_claims WHERE session_id = ? AND status != 'superseded'`,
+    ).run(toId, now, fromId);
+  })();
+}

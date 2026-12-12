@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { claimHistory, copyClaims, readClaims, saveClaims, updateSessionClaims } from '../src/analyze/claims-store.js';
+import { claimHistory, copyClaims, inheritClaims, readClaims, saveClaims, updateSessionClaims } from '../src/analyze/claims-store.js';
 import { renderClaimsForContext, type Claim, type ClaimsOutput } from '../src/analyze/claims.js';
 import type { LlmClient, LlmRequest } from '../src/analyze/llm.js';
 import { updateNotes } from '../src/analyze/notes.js';
@@ -104,5 +104,21 @@ describe('claim ledger storage', () => {
     db.prepare(`DELETE FROM sessions WHERE id = ?`).run(SID);
     expect(readClaims(db, SID)).toEqual([]);
     expect(claimHistory(db, SID, 'c1')).toEqual([]);
+  });
+
+  it('gives a branched chat only the parent\'s current decisions', () => {
+    write([prompt('u1', '2026-10-15T10:00:00Z', 'hi')]);
+    scan(db, cfg);
+    db.prepare(`INSERT INTO sessions(id, title) SELECT 's3', title FROM sessions WHERE id = ?`).run(SID);
+    const claims: Claim[] = [
+      { id: 'c1', text: 'Use Redis', reason: '', status: 'superseded', supersededBy: 'c2', evidence: ['q1'], firstSeen: 't1', lastUpdated: 't2' },
+      { id: 'c2', text: 'Use Postgres', reason: 'ops', status: 'active', evidence: ['q2'], firstSeen: 't2', lastUpdated: 't2' },
+      { id: 'c3', text: 'UTC ms', reason: '', status: 'disputed', evidence: [], firstSeen: 't2', lastUpdated: 't2' },
+    ];
+    saveClaims(db, SID, claims, '2026-10-15T10:00:00Z', 'haiku');
+    inheritClaims(db, SID, 's3', 't9');
+    expect(readClaims(db, 's3')).toEqual([claims[1], claims[2]]);
+    expect(claimHistory(db, 's3', 'c2')).toHaveLength(1);
+    expect(readClaims(db, SID)).toEqual(claims);
   });
 });
