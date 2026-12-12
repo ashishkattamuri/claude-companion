@@ -100,6 +100,7 @@ export async function updateSessionClaims(
   opts: { chunkChars?: number } = {},
 ): Promise<number> {
   if (!getSession(db, sessionId)) return 0;
+  inheritFromParentOnce(db, sessionId);
   const delta = messagesAfter(db, sessionId, claimsCoverUntil(db, sessionId));
   if (!delta.some((m) => m.kind === 'prompt' || m.kind === 'text')) return 0;
   let claims = readClaims(db, sessionId);
@@ -145,4 +146,17 @@ export function inheritClaims(db: DB, fromId: string, toId: string, now = new Da
        SELECT ?, claim_id, status, superseded_by, evidence_json, ? FROM session_claims WHERE session_id = ? AND status != 'superseded'`,
     ).run(toId, now, fromId);
   })();
+}
+
+/**
+ * A branched or handed-off chat has no row in sessions until its transcript is first scanned, so it
+ * takes its parent's current decisions on its first ledger update instead of when it is opened.
+ */
+function inheritFromParentOnce(db: DB, sessionId: string): void {
+  const started = db.prepare(`SELECT 1 FROM session_claims_state WHERE session_id = ?`).get(sessionId);
+  if (started || readClaims(db, sessionId).length) return;
+  const link = db
+    .prepare<[string], { parent_id: string }>(`SELECT parent_id FROM session_links WHERE child_id = ? AND kind IN ('branch', 'handoff')`)
+    .get(sessionId);
+  if (link) inheritClaims(db, link.parent_id, sessionId);
 }

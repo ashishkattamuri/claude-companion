@@ -121,4 +121,19 @@ describe('claim ledger storage', () => {
     expect(claimHistory(db, 's3', 'c2')).toHaveLength(1);
     expect(readClaims(db, SID)).toEqual(claims);
   });
+
+  it('a branched chat takes the parent\'s current decisions on its first ledger update', async () => {
+    write([prompt('u1', '2026-10-15T10:00:00Z', 'Carry on with the migration')]);
+    scan(db, cfg);
+    db.prepare(`INSERT INTO sessions(id, title) VALUES ('p0', 'parent')`).run();
+    db.prepare(`INSERT INTO session_links(child_id, parent_id, title, kind, created_at) VALUES (?, 'p0', 'migration', 'branch', 't')`).run(SID);
+    saveClaims(db, 'p0', [
+      { id: 'c1', text: 'Use Redis', reason: '', status: 'superseded', supersededBy: 'c2', evidence: [], firstSeen: 't1', lastUpdated: 't2' },
+      { id: 'c2', text: 'Use Postgres', reason: 'ops', status: 'active', evidence: [], firstSeen: 't2', lastUpdated: 't2' },
+    ], 't2', 'haiku');
+    const llm = new FakeLlm([{ updates: [], newClaims: [] }]);
+    await updateSessionClaims(db, cfg, llm, SID);
+    expect(readClaims(db, SID).map((c) => c.text)).toEqual(['Use Postgres']);
+    expect(llm.calls[0]!.prompt).toContain('Use Postgres');
+  });
 });
