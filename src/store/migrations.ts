@@ -225,4 +225,40 @@ export const MIGRATIONS: string[] = [
     created_at  TEXT NOT NULL
   );
   `,
+  `
+  -- The claim ledger: decisions taken in a session, with reason, evidence and status. Superseded
+  -- claims stay, with their evidence, but are never given to a new chat as current.
+  CREATE TABLE session_claims (
+    session_id    TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    claim_id      TEXT NOT NULL,   -- c1, c2, ... per session
+    text          TEXT NOT NULL,
+    reason        TEXT NOT NULL,
+    status        TEXT NOT NULL,   -- active | disputed | superseded
+    superseded_by TEXT,            -- the claim that replaced it
+    evidence_json TEXT NOT NULL,   -- verbatim quotes from the conversation
+    first_seen    TEXT NOT NULL,
+    last_updated  TEXT NOT NULL,
+    PRIMARY KEY (session_id, claim_id)
+  );
+
+  -- Every status a claim has had, with the evidence for the change.
+  CREATE TABLE claim_events (
+    id            INTEGER PRIMARY KEY,
+    session_id    TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    claim_id      TEXT NOT NULL,
+    status        TEXT NOT NULL,
+    superseded_by TEXT,
+    evidence_json TEXT NOT NULL,   -- quotes added with this change
+    ts            TEXT NOT NULL
+  );
+  CREATE INDEX claim_events_claim ON claim_events(session_id, claim_id);
+
+  -- How far into a session the ledger has read.
+  CREATE TABLE session_claims_state (
+    session_id   TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    covers_until TEXT NOT NULL,
+    model        TEXT,
+    updated_at   TEXT NOT NULL
+  );
+  `,
 ];

@@ -13,6 +13,8 @@ import { heaviest, type HeavyItem } from '../analyze/heavy.js';
 import { lastCall } from '../adapter/lastCall.js';
 import { cacheStatus } from '../shared/cache.js';
 import type { LlmClient } from '../analyze/llm.js';
+import { copyClaims, readClaims, updateSessionClaims } from '../analyze/claims-store.js';
+import { renderClaimsForContext } from '../analyze/claims.js';
 import { notesBehind, notesPath, readNotes, recentExchanges, updateNotes } from '../analyze/notes.js';
 import { getRecap, recapDay, removeGoneSessionsFromRecaps, removeSessionsFromRecaps } from '../analyze/recap.js';
 import { cachedExplanations, explainChanges } from '../analyze/review.js';
@@ -825,6 +827,7 @@ export class CompanionService {
       parentId,
       kind: opts.kind,
       notes: readNotes(this.d.db, parentId)?.text ?? null,
+      claims: renderClaimsForContext(readClaims(this.d.db, parentId)),
       recent: recentExchanges(this.d.db, parentId),
       pins: this.pins(parentId),
     });
@@ -962,6 +965,11 @@ export class CompanionService {
       this.d.db
         .prepare(`INSERT OR REPLACE INTO session_notes(session_id, covers_until, path, model, updated_at) VALUES (?, ?, ?, NULL, ?)`)
         .run(entry.sessionId, notes.coversUntil, path, notes.updatedAt);
+    }
+    try {
+      copyClaims(this.d.db, sessionId, entry.sessionId);
+    } catch {
+      // The ledger is rebuilt from the transcript on the next notes update.
     }
     const copy = this.channel(entry.sessionId, { cwd, title, mode: 'history' });
     copy.useBackground(entry);
@@ -1256,7 +1264,11 @@ export class CompanionService {
     const p = (async () => {
       this.d.onChanged?.();
       this.refresh();
-      await updateNotes(this.d.db, this.d.cfg, this.d.llm, sessionId);
+      // The ledger first, so the notes can follow it on decisions. A failed ledger update doesn't
+      // hold up the notes; it is retried after the next turn.
+      await updateSessionClaims(this.d.db, this.d.cfg, this.d.llm, sessionId).catch(() => undefined);
+      const ledger = renderClaimsForContext(readClaims(this.d.db, sessionId));
+      await updateNotes(this.d.db, this.d.cfg, this.d.llm, sessionId, { ledger });
     })()
       .catch(() => undefined) // a failed update is retried after the next turn
       .finally(() => {

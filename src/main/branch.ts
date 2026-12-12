@@ -8,6 +8,8 @@ export function branchContext(p: {
   parentId: string;
   kind: 'branch' | 'handoff';
   notes: string | null;
+  /** The parent's claim ledger, rendered by renderClaimsForContext (never holds superseded claims). */
+  claims?: string;
   recent: string;
   pins: string[];
 }): string {
@@ -18,6 +20,7 @@ export function branchContext(p: {
   return [
     `${why} The earlier conversation was "${p.parentTitle}" (session ${p.parentId}).`,
     'Below is what you know from it. Treat it as background knowledge you already have: do not recap it or mention these notes unless the user asks. Answer the user\'s message in this chat directly.',
+    p.claims ? `<decision_ledger>\n${p.claims}\n</decision_ledger>` : '',
     p.notes ? `<earlier_conversation_notes>\n${p.notes}\n</earlier_conversation_notes>` : '',
     p.recent ? `<most_recent_exchanges>\nThe last messages of that conversation, word for word (they may overlap the notes):\n${p.recent}\n</most_recent_exchanges>` : '',
     'If you need a detail from the earlier conversation that these notes leave out (an exact error, a command, numbers, why something was ruled out), look it up with the search_earlier_conversation tool instead of guessing or asking the user. The notes stay your starting point; the tool is for details, not for re-reading everything.',

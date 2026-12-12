@@ -34,7 +34,10 @@ Write Markdown with these sections, omitting any that are empty:
 
 Keep every specific that still matters; nitty-gritty details are the point. Drop only what is
 clearly superseded, and say what replaced it. Be terse: fragments and bullet points, no filler.
-Never invent anything that isn't in the notes or the new activity.`;
+Never invent anything that isn't in the notes or the new activity.
+
+When a decision ledger is given, it is authoritative for decisions: list its current decisions as
+current, and never present a decision it leaves out (a reversed one) as current.`;
 
 const MAX_RECENT_CHARS = 12_000;
 
@@ -61,14 +64,14 @@ export function readNotes(db: DB, sessionId: string): Notes | null {
   }
 }
 
-interface Msg {
+export interface Msg {
   ts: string;
   kind: string;
   tool_name: string | null;
   text: string;
 }
 
-function messagesAfter(db: DB, sessionId: string, afterTs: string): Msg[] {
+export function messagesAfter(db: DB, sessionId: string, afterTs: string): Msg[] {
   return db
     .prepare<[string, string], Msg>(
       `SELECT ts, kind, tool_name, text FROM messages
@@ -90,7 +93,7 @@ export async function updateNotes(
   cfg: Config,
   llm: LlmClient,
   sessionId: string,
-  opts: { chunkChars?: number } = {},
+  opts: { chunkChars?: number; ledger?: string } = {},
 ): Promise<number> {
   const session = getSession(db, sessionId);
   if (!session) return 0;
@@ -109,6 +112,7 @@ export async function updateNotes(
       prompt: [
         `Project: ${session.project ?? 'unknown'} (${session.cwd ?? 'unknown path'})`,
         `Session: ${session.title}`,
+        ...(opts.ledger ? [`<decision_ledger>\n${opts.ledger}\n</decision_ledger>`] : []),
         notes ? `<current_notes>\n${notes}\n</current_notes>` : 'There are no notes yet.',
         `<new_activity>\n${chunk}\n</new_activity>`,
         'Return the complete updated notes.',
