@@ -130,7 +130,7 @@ export function App() {
             key={`${selection.cwd ?? ''}:${selection.prompt ?? ''}`}
             initial={selection}
             sessions={list}
-            onStart={(req) => void startSession(req)}
+            onStart={startSession}
             onCancel={() => setSelection(selection.back)}
             onOpen={(id) => setSelection({ kind: 'session', id })}
           />

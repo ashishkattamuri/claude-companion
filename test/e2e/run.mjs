@@ -188,8 +188,14 @@ try {
   await page.selectOption('#ns-project', project);
   await page.fill('#ns-prompt', 'hello from the sheet');
   check('the page sends with the chat Send button', (await page.locator('.ns-go.send').innerText()).includes('Send') && (await page.locator('.ns-go').isEnabled()));
+  const rowsBefore = await page.locator('.s-row').count();
+  // Starting takes a moment; pressing Enter again meanwhile must not start a second session.
   await page.locator('#ns-prompt').press('Enter');
+  await page.locator('#ns-prompt').press('Enter').catch(() => {});
+  await page.keyboard.press('Meta+Enter').catch(() => {});
   check('starts a session and shows the reply', await until(async () => (await thread()).includes('echo: hello from the sheet')));
+  await new Promise((r) => setTimeout(r, 1500));
+  check('pressing Enter again while it starts makes no second session', (await page.locator('.s-row').count()) === rowsBefore + 1);
   check('labels the first message as sent from Companion', (await thread()).includes('from Companion'));
 
   const composer = page.locator('.composer textarea');
