@@ -9,7 +9,8 @@ interface Props {
   initial?: { cwd?: string; prompt?: string };
   /** Recent sessions, used for the project's branch and for "Bring session context". */
   sessions: SessionListItem[];
-  onStart: (req: NewSessionRequest) => void;
+  /** Resolves once the session started, or failed to. */
+  onStart: (req: NewSessionRequest) => Promise<void>;
   onCancel: () => void;
   /** Opens an earlier session from the grid. */
   onOpen: (id: string) => void;
@@ -45,6 +46,9 @@ export function NewSessionPage({ initial, sessions, onStart, onCancel, onOpen }:
   const [picking, setPicking] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(readSettingsOpen);
   const promptRef = useRef<HTMLTextAreaElement>(null);
+  // Starting a session takes a few seconds; further presses meanwhile must not start another.
+  const startingRef = useRef(false);
+  const [starting, setStarting] = useState(false);
 
   useEffect(() => {
     void api.listProjects().then((ps) => {
@@ -71,9 +75,14 @@ export function NewSessionPage({ initial, sessions, onStart, onCancel, onOpen }:
   const context = projectSessions.find((s) => s.id === contextId) ?? null;
 
   const submit = () => {
-    if (!cwd || (!prompt.trim() && !context)) return;
+    if (startingRef.current || !cwd || (!prompt.trim() && !context)) return;
     const text = withContext(prompt, context);
-    onStart({ cwd, prompt: text, permissionMode, worktree, model: model || undefined });
+    startingRef.current = true;
+    setStarting(true);
+    void onStart({ cwd, prompt: text, permissionMode, worktree, model: model || undefined }).finally(() => {
+      startingRef.current = false;
+      setStarting(false);
+    });
   };
   const submitRef = useRef(submit);
   submitRef.current = submit;
@@ -93,7 +102,7 @@ export function NewSessionPage({ initial, sessions, onStart, onCancel, onOpen }:
     return () => window.removeEventListener('keydown', onKey);
   }, [picking, onCancel]);
 
-  const canSend = !!cwd && (!!prompt.trim() || !!context);
+  const canSend = !starting && !!cwd && (!!prompt.trim() || !!context);
 
   return (
     <div className="page ns-page">
@@ -150,6 +159,7 @@ export function NewSessionPage({ initial, sessions, onStart, onCancel, onOpen }:
             aria-label="What should Claude work on?"
             placeholder="What should Claude work on?"
             value={prompt}
+            readOnly={starting}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
               // Like the chat composer: Enter sends, Shift+Enter adds a line.
@@ -201,7 +211,7 @@ export function NewSessionPage({ initial, sessions, onStart, onCancel, onOpen }:
               )}
             </div>
             <button type="submit" className="send ns-go" disabled={!canSend}>
-              Send ↵
+              {starting ? 'Starting…' : 'Send ↵'}
             </button>
           </div>
         </form>
