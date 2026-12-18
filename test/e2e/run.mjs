@@ -198,6 +198,20 @@ try {
   check('pressing Enter again while it starts makes no second session', (await page.locator('.s-row').count()) === rowsBefore + 1);
   check('labels the first message as sent from Companion', (await thread()).includes('from Companion'));
 
+  // Links in a reply open in the browser; other schemes go nowhere.
+  await app.evaluate(({ shell }) => {
+    globalThis.__opened = [];
+    shell.openExternal = async (url) => void globalThis.__opened.push(url);
+  });
+  await page.locator('.composer textarea').fill('docs at https://example.com/docs and [notes](file:///etc/hosts)');
+  await page.locator('.composer textarea').press('Enter');
+  await until(async () => (await page.locator('.thread a[href="https://example.com/docs"]').count()) > 0);
+  await page.locator('.thread a[href="https://example.com/docs"]').last().click({ noWaitAfter: true });
+  await page.locator('.thread a[href="file:///etc/hosts"]').last().click({ noWaitAfter: true, timeout: 3000 }).catch(() => {});
+  check('clicking a link in a reply opens it in the browser', await until(async () => (await app.evaluate(() => globalThis.__opened)).includes('https://example.com/docs')));
+  check('…and nothing but web and mail links', (await app.evaluate(() => globalThis.__opened)).length === 1);
+  check('…while the app stays put', (await page.locator('.thread').count()) === 1);
+
   const composer = page.locator('.composer textarea');
   await composer.fill('please needs-approval');
   await composer.press('Enter');

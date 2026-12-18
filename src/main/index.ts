@@ -10,6 +10,7 @@ import type { MarketplaceAction, NewSessionRequest, PluginAction, ServerConfig, 
 import { cacheImpactText } from '../shared/cache.js';
 import { listenForSessions } from './app-socket.js';
 import { resolveShellPath, sessionEnv } from './env.js';
+import { isExternalLink } from './links.js';
 import { CompanionService } from './service.js';
 
 const TICK_MS = 5000;
@@ -278,12 +279,18 @@ function createWindow(): BrowserWindow {
   });
   w.once('ready-to-show', () => w.show());
   w.on('closed', () => (win = null));
-  // Links open in the browser, never inside the app.
+  // Links open in the browser, never inside the app: both target=_blank opens and plain clicks.
+  const openLink = (url: string) => {
+    if (isExternalLink(url)) void shell.openExternal(url);
+  };
   w.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url);
+    openLink(url);
     return { action: 'deny' };
   });
-  w.webContents.on('will-navigate', (e) => e.preventDefault());
+  w.webContents.on('will-navigate', (e, url) => {
+    e.preventDefault();
+    openLink(url);
+  });
 
   if (process.env.ELECTRON_RENDERER_URL) void w.loadURL(process.env.ELECTRON_RENDERER_URL);
   else void w.loadFile(join(__dirname, '../renderer/index.html'));
